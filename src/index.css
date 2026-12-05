@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-display: "Sofia Sans Extra Condensed", "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-espresso: #1E1412;
+  --color-espresso-deep: #120B0A;
+  --color-espresso-card: #281B18;
+  --color-espresso-border: #3F2D28;
+  --color-cream: #FFF4E2;
+  --color-cream-alt: #F4E7D2;
+  --color-ivory: #FFF9F0;
+  --color-ink: #1E1412;
+  --color-ink-muted: #6E5A4C;
+  --color-jammie: #D7192F;
+  --color-jammie-dark: #B3122A;
+  --color-blush: #FF8FA3;
+  --color-crust: #C98A3D;
+  --color-amber: #F5A54A;
+  --color-leaf: #1F7A3A;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body {
+    background-color: var(--color-espresso);
+    color: var(--color-cream);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+}
+
+/* Official Jammie wordmark rendered cleanly from authentic brand mask asset */
+.jammie-wordmark {
+  display: inline-block;
+  background-color: currentColor;
+  -webkit-mask-image: url('/assets/jammie-wordmark.png');
+  mask-image: url('/assets/jammie-wordmark.png');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: left center;
+  mask-position: left center;
+}
+
+/* Warm Cream Editorial Surface */
+.jammie-card-cream {
+  background-color: #FFF4E2;
+  color: #1E1412;
+  border: 2px solid #1E1412;
+  box-shadow: 0 20px 44px rgba(10, 5, 4, 0.38), 6px 6px 0px #D7192F;
+}
+
+.jammie-card-cream-soft {
+  background-color: #F4E7D2;
+  color: #1E1412;
+  border: 1.5px solid #DFCBB1;
+}
+
+/* Deep Espresso Architectural Surface */
+.jammie-card-dark {
+  background-color: #281B18;
+  color: #FFF4E2;
+  border: 1.5px solid #3F2D28;
+  box-shadow: 0 20px 48px rgba(10, 5, 4, 0.5);
+}
+
+/* Signature Strawberry Press Surface */
+.jammie-card-strawberry {
+  background-color: #D7192F;
+  color: #FFF4E2;
+  border: 2px solid #1E1412;
+  box-shadow: 0 18px 42px rgba(10, 5, 4, 0.42), 6px 6px 0px #1E1412;
+}
+
+/* Tactile Jammie Buttons */
+.jammie-btn-primary {
+  background-color: #D7192F;
+  color: #FFF4E2;
+  border: 2px solid #1E1412;
+  box-shadow: 4px 4px 0px #1E1412;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 150ms ease;
+}
+
+.jammie-btn-primary:hover:not(:disabled) {
+  background-color: #B3122A;
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0px #1E1412;
+}
+
+.jammie-btn-primary:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #1E1412;
+}
+
+.jammie-btn-secondary {
+  background-color: #FFF4E2;
+  color: #1E1412;
+  border: 2px solid #1E1412;
+  box-shadow: 3px 3px 0px #1E1412;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 150ms ease;
+}
+
+.jammie-btn-secondary:hover:not(:disabled) {
+  background-color: #F4E7D2;
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px #1E1412;
+}
+
+.jammie-btn-dark {
+  background-color: #2E201D;
+  color: #FFF4E2;
+  border: 1.5px solid #4E3832;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.jammie-btn-dark:hover:not(:disabled) {
+  background-color: #3B2925;
+  border-color: #FF8FA3;
+  transform: translateY(-1px);
+}
+
+/* Tactile Gate Portal Card lift */
+.jammie-gate-card {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 200ms ease;
+}
+
+.jammie-gate-card:hover {
+  transform: translateY(-4px);
+}
+
+@keyframes mirrorSheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.jammie-mirror-sheen {
+  animation: mirrorSheen 5.5s ease-in-out infinite;
+}
+
+@keyframes radarSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.jammie-radar-sweep {
+  animation: radarSweep 9s linear infinite;
+  transform-origin: center;
+}
+
+.perspective-stage {
+  perspective: 1200px;
+}
+
+/* Harmonize Leaflet controls & espresso grid canvas with Jammie */
+.leaflet-container {
+  background-color: #18100E;
+  background-image:
+    linear-gradient(to right, rgba(255, 244, 226, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 244, 226, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+  font-family: var(--font-sans);
+}
+
+.leaflet-popup-content-wrapper {
+  background-color: #FFF4E2;
+  color: #1E1412;
+  border: 2px solid #1E1412;
+  border-radius: 14px;
+  box-shadow: 4px 4px 0px #D7192F;
+}
+
+.leaflet-popup-tip {
+  background-color: #FFF4E2;
+}
+
+.jammie-map-pin {
+  background: transparent;
+  border: 0;
+}
+
+@keyframes jamFloatA {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes jamFloatB {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes jamBottleTilt {
+  0% {
+    transform: rotate(0deg) translateY(10px) scale(0.95);
+    opacity: 0;
+  }
+  35% {
+    transform: rotate(-6deg) translateY(0px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-34deg) translate(-6px, 4px) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes jamStreamDraw {
+  from {
+    stroke-dashoffset: 520;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.jammie-float-a {
+  animation: jamFloatA 5.2s ease-in-out infinite;
+}
+
+.jammie-float-b {
+  animation: jamFloatB 6.1s ease-in-out infinite;
+}
+
+.jammie-bottle-pour {
+  animation: jamBottleTilt 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: center 65%;
+}
+
+.jammie-stream-draw {
+  stroke-dasharray: 520;
+  stroke-dashoffset: 520;
+  animation: jamStreamDraw 950ms 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .jammie-mirror-sheen,
+  .jammie-radar-sweep,
+  .jammie-float-a,
+  .jammie-float-b,
+  .jammie-bottle-pour,
+  .jammie-stream-draw {
+    animation: none !important;
+  }
+
+  .jammie-bottle-pour {
+    transform: rotate(-34deg) translate(-6px, 4px);
+    opacity: 1;
+  }
+
+  .jammie-stream-draw {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

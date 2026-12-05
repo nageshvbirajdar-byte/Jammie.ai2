@@ -1,0 +1,6 @@
+{
+  "name": "The Hater Test by Jammie",
+  "description": "Face five rounds of fictional customer objections, discover your founder personality, and get a shareable campaign poster in under 30 seconds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
