@@ -7,14 +7,11 @@ import {
   MessageCircle,
   Radar,
   RefreshCw,
-  Send,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
-import { trackEvent } from '../lib/analytics.ts';
+import { LIVE_RESEARCH_FALLBACK_NOTICE } from '../lib/researchClient.ts';
 import { sanitizeExternalHref } from '../lib/share.ts';
 import type {
-  AskJammieMessage,
   BusinessRealityCard as BusinessRealityCardType,
   CompetitorDeepIntel,
   CompetitorItem,
@@ -28,15 +25,15 @@ import type {
 import { BusinessRealityCard } from './BusinessRealityCard.tsx';
 import { GrowthPlanView } from './GrowthPlanView.tsx';
 import { LocationPickerMap } from './LocationPickerMap.tsx';
+import { OriginBadge } from './gates/GateHelpers.tsx';
 import { RivalSelectorArena } from './gates/RivalSelectorArena.tsx';
 
-export type HQTabId = 'business' | 'opportunities' | 'plan' | 'watch' | 'ask';
+export type HQTabId = 'business' | 'opportunities' | 'plan' | 'watch';
 
 interface JammieHQProps {
   workspace: WorkspaceState;
   activeTab: HQTabId;
   revealGate?: RevealGateView;
-  initialAskPrompt?: string | null;
   initialShowCard?: boolean;
   onChangeTab: (tab: HQTabId) => void;
   onUpdateProfile: (profile: FounderProfile) => void;
@@ -47,23 +44,16 @@ interface JammieHQProps {
   onEnrichCompetitor: (competitorId: string, deepIntel: CompetitorDeepIntel) => void;
   onUpdateTaskStatus: (taskId: string, status: RoadmapTaskStatus) => void;
   onSaveRealityCard: (card: BusinessRealityCardType) => void;
-  onAppendChatMessages: (messages: AskJammieMessage[]) => void;
+  onOpenAskDrawer: (prefillPrompt?: string) => void;
   onRerunResearch: () => void;
   onResetWorkspace: () => void;
   onOpenReveal: () => void;
 }
 
-const SUGGESTED_ASK_PROMPTS = [
-  'Challenge my blind spot — where could I be wrong?',
-  'How do I execute Week 1 with near-zero budget?',
-  'Which competitor weakness is easiest to win first?',
-];
-
 export function JammieHQ({
   workspace,
   activeTab,
   revealGate = 'overview',
-  initialAskPrompt,
   initialShowCard,
   onChangeTab,
   onUpdateProfile,
@@ -71,14 +61,11 @@ export function JammieHQ({
   onEnrichCompetitor,
   onUpdateTaskStatus,
   onSaveRealityCard,
-  onAppendChatMessages,
+  onOpenAskDrawer,
   onRerunResearch,
   onResetWorkspace,
   onOpenReveal,
 }: JammieHQProps) {
-  const [askInput, setAskInput] = useState('');
-  const [isAsking, setIsAsking] = useState(false);
-  const [askError, setAskError] = useState<string | null>(null);
   const [showCardStudio, setShowCardStudio] = useState(Boolean(initialShowCard));
 
   const [editName, setEditName] = useState(workspace.profile.businessName ?? '');
@@ -91,77 +78,35 @@ export function JammieHQ({
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  // Sync form fields strictly to the active business workspace
+  useEffect(() => {
+    setEditName(workspace.profile.businessName ?? '');
+    setEditDesc(workspace.profile.businessDescription);
+    setEditGoal(workspace.profile.primaryGoal);
+    setEditGeography(workspace.profile.geography);
+    setEditLocation(workspace.profile.location ?? null);
+    setShowLocationPicker(false);
+    setSavedNotice(false);
+  }, [
+    workspace.workspaceId,
+    workspace.profile.businessName,
+    workspace.profile.businessDescription,
+    workspace.profile.primaryGoal,
+    workspace.profile.geography,
+    workspace.profile.location,
+  ]);
+
   useEffect(() => {
     if (initialShowCard) {
       setShowCardStudio(true);
     }
   }, [initialShowCard]);
 
-  useEffect(() => {
-    if (initialAskPrompt) {
-      setAskInput(initialAskPrompt);
-    }
-  }, [initialAskPrompt]);
-
-  const sendQuestion = async (overrideText?: string) => {
-    const q = (overrideText ?? askInput).trim();
-    if (!q || isAsking) return;
-
-    const userMsg: AskJammieMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      text: q,
-      timestamp: new Date().toISOString(),
-    };
-    onAppendChatMessages([userMsg]);
-    if (!overrideText) setAskInput('');
-    setIsAsking(true);
-    setAskError(null);
-    trackEvent('ask_jammie_sent', { stage: workspace.profile.stage });
-
-    try {
-      const res = await fetch('/api/ask-jammie', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: q,
-          workspace,
-          history: [...workspace.chatHistory, userMsg],
-        }),
-      });
-      const data = (await res.json()) as {
-        reply?: string;
-        sources?: AskJammieMessage['sources'];
-        message?: string;
-      };
-      if (!res.ok || !data.reply) {
-        setAskError(
-          data.message || 'Jammie could not answer live right now. Try again shortly.'
-        );
-      } else {
-        onAppendChatMessages([
-          {
-            id: `j-${Date.now()}`,
-            role: 'jammie',
-            text: data.reply,
-            timestamp: new Date().toISOString(),
-            sources: data.sources,
-          },
-        ]);
-      }
-    } catch {
-      setAskError('Network error reaching Ask Jammie.');
-    } finally {
-      setIsAsking(false);
-    }
-  };
-
   const tabs: Array<{ id: HQTabId; label: string; icon: typeof Briefcase }> = [
     { id: 'business', label: 'My Business', icon: Briefcase },
-    { id: 'opportunities', label: 'My Opportunities', icon: Bookmark },
-    { id: 'plan', label: '30-Day Growth Plan', icon: CalendarCheck },
+    { id: 'opportunities', label: 'Opportunities', icon: Bookmark },
+    { id: 'plan', label: '30-Day Plan', icon: CalendarCheck },
     { id: 'watch', label: 'Market Watch', icon: Radar },
-    { id: 'ask', label: 'Ask Jammie', icon: MessageCircle },
   ];
 
   const reveals = workspace.reveals;
@@ -176,7 +121,7 @@ export function JammieHQ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="font-mono text-xs font-bold text-[#FF8FA3] uppercase">
-            Persistent Jammie HQ · Auto-saved locally & on server
+            Jammie HQ · Active Business Workspace
           </div>
           <h1 className="font-display text-4xl font-black uppercase text-[#FFF4E2]">
             {workspace.profile.businessName || 'Your Growth Companion Hub'}
@@ -193,10 +138,18 @@ export function JammieHQ({
           </button>
           <button
             type="button"
+            onClick={() => onOpenAskDrawer()}
+            className="jammie-btn-secondary px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <MessageCircle className="w-3.5 h-3.5 text-[#D7192F]" aria-hidden="true" />
+            <span>Ask Jammie</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowCardStudio((v) => !v)}
             className="jammie-btn-primary px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer"
           >
-            {showCardStudio ? 'Close Reality Card' : 'Reality Card Studio'}
+            {showCardStudio ? 'Close Reality Card' : 'Reality Card'}
           </button>
         </div>
       </div>
@@ -425,12 +378,11 @@ export function JammieHQ({
                 ))}
                 <button
                   type="button"
-                  onClick={() => {
-                    setAskInput(
+                  onClick={() =>
+                    onOpenAskDrawer(
                       `Break down how I can test "${opp.title}" this week with step-by-step copy.`
-                    );
-                    onChangeTab('ask');
-                  }}
+                    )
+                  }
                   className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F4E7D2] text-[#1E1412] border border-[#1E1412] cursor-pointer"
                 >
                   Ask Jammie
@@ -453,6 +405,22 @@ export function JammieHQ({
       {/* Tab 4: Market Watch */}
       {activeTab === 'watch' && (
         <div className="space-y-6">
+          {(workspace.researchNotice || workspace.isFounderDraftMode) && (
+            <div className="rounded-2xl border border-[#F5A54A]/70 bg-[#281B18] px-5 py-3.5 text-xs sm:text-sm text-[#FFF4E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                {workspace.researchNotice || LIVE_RESEARCH_FALLBACK_NOTICE}
+              </span>
+              <button
+                type="button"
+                onClick={onRerunResearch}
+                className="font-mono text-xs font-bold text-[#F5A54A] hover:text-[#FFF4E2] underline underline-offset-4 shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Retry live research</span>
+              </button>
+            </div>
+          )}
+
           <div className="jammie-card-dark rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="font-mono text-xs font-bold text-[#FF8FA3] uppercase">
@@ -460,7 +428,7 @@ export function JammieHQ({
                 {new Date(workspace.updatedAt).toLocaleDateString()}
               </div>
               <h2 className="font-display text-3xl font-black uppercase text-[#FFF4E2] mt-1">
-                Competitive Landscape & 7-Module Monitor
+                Competitive Landscape & 7-Lens Monitor
               </h2>
             </div>
             <button
@@ -469,7 +437,7 @@ export function JammieHQ({
               className="jammie-btn-primary px-5 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Re-run Live Investigation</span>
+              <span>Retry live research</span>
             </button>
           </div>
 
@@ -478,12 +446,11 @@ export function JammieHQ({
               profile={workspace.profile}
               competitors={reveals.competitors}
               onEnrichCompetitor={onEnrichCompetitor}
-              onAskJammieAbout={(comp: CompetitorItem) => {
-                setAskInput(
+              onAskJammieAbout={(comp: CompetitorItem) =>
+                onOpenAskDrawer(
                   `Compare me directly against ${comp.name} and give me one low-cost move to win their underserved customers.`
-                );
-                onChangeTab('ask');
-              }}
+                )
+              }
             />
           )}
 
@@ -495,9 +462,18 @@ export function JammieHQ({
               >
                 <div className="flex items-center justify-between font-mono text-xs">
                   <span className="font-bold text-[#1E1412]">{mod.title}</span>
-                  <span className="font-bold uppercase text-[#D7192F]">
-                    {mod.status}
-                  </span>
+                  <OriginBadge
+                    origin={
+                      mod.id === 'company_xray' && workspace.profile.extractedSite
+                        ? 'website_signal'
+                        : mod.status === 'completed'
+                          ? 'live_research'
+                          : mod.id === 'company_xray'
+                            ? 'founder_input'
+                            : 'ai_hypothesis'
+                    }
+                    compact
+                  />
                 </div>
                 <p className="text-sm text-[#3D2E29]">{mod.summary}</p>
                 {mod.sources.length > 0 && (
@@ -522,107 +498,6 @@ export function JammieHQ({
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* Tab 5: Ask Jammie */}
-      {activeTab === 'ask' && (
-        <div className="jammie-card-cream rounded-3xl p-6 sm:p-8 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="font-mono text-xs font-bold text-[#D7192F] uppercase inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Ask Jammie · Grounded in Your Workspace</span>
-              </div>
-              <h2 className="font-display text-3xl font-black uppercase text-[#1E1412]">
-                Ask anything about your rivals, plan, or next bet
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTED_ASK_PROMPTS.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => void sendQuestion(prompt)}
-                className="px-3 py-1.5 rounded-lg border border-[#1E1412] bg-[#F4E7D2] hover:bg-[#FFF9F0] text-xs font-bold text-[#1E1412] cursor-pointer"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-            {workspace.chatHistory.length === 0 ? (
-              <div className="jammie-card-cream-soft rounded-2xl p-5 text-sm text-[#6E5A4C]">
-                I remember your business profile, blind spot, opportunities, and 30-day roadmap progress. Ask me to pressure-test an idea or rewrite a headline!
-              </div>
-            ) : (
-              workspace.chatHistory.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`rounded-2xl p-4 text-sm space-y-2 ${
-                    msg.role === 'user'
-                      ? 'bg-[#281B18] text-[#FFF4E2] ml-8 border border-[#3F2D28]'
-                      : 'bg-white border-2 border-[#1E1412] text-[#1E1412] mr-8'
-                  }`}
-                >
-                  <div className="font-mono text-[11px] font-bold uppercase opacity-75">
-                    {msg.role === 'user' ? 'You' : 'Jammie Detective'}
-                  </div>
-                  <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>
-                  {msg.sources && msg.sources.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {msg.sources.slice(0, 3).map((src, i) => {
-                        const href = sanitizeExternalHref(src.sourceUrl);
-                        return href ? (
-                          <a
-                            key={i}
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-mono text-[11px] underline underline-offset-2 text-[#D7192F] inline-flex items-center gap-1"
-                          >
-                            <span>{src.sourceName}</span>
-                            <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
-                          </a>
-                        ) : null;
-                      })}
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-
-          {askError && (
-            <p className="text-xs font-semibold text-[#D7192F]">{askError}</p>
-          )}
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendQuestion();
-            }}
-            className="flex flex-col sm:flex-row gap-2.5"
-          >
-            <input
-              type="text"
-              value={askInput}
-              onChange={(e) => setAskInput(e.target.value)}
-              placeholder="Ask Jammie about your positioning, rivals, or Week 1..."
-              className="flex-1 px-4 py-3 rounded-xl border-2 border-[#1E1412] bg-white text-sm text-[#1E1412]"
-            />
-            <button
-              type="submit"
-              disabled={isAsking || !askInput.trim()}
-              className="jammie-btn-primary px-6 py-3 rounded-xl text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <Send className="w-4 h-4" aria-hidden="true" />
-              <span>{isAsking ? 'Thinking...' : 'Ask Jammie'}</span>
-            </button>
-          </form>
         </div>
       )}
     </div>

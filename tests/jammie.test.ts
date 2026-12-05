@@ -281,6 +281,87 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
       counts: Record<string, number>;
     };
     assert.equal(summaryJson.counts.location_confirmed >= 1, true);
+
+    // Unknown /api/* routes return JSON 404 (never HTTP 200 HTML)
+    const missingApiRes = await fetch(`${baseUrl}/api/does-not-exist`);
+    assert.equal(missingApiRes.status, 404);
+    assert.equal(
+      missingApiRes.headers.get('content-type')?.toLowerCase().includes('application/json'),
+      true
+    );
+
+    // Malformed JSON request bodies return structured 400 JSON
+    const badJsonRes = await fetch(`${baseUrl}/api/research/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"profile":',
+    });
+    assert.equal(badJsonRes.status, 400);
+    const badJsonBody = (await badJsonRes.json()) as { error?: string };
+    assert.equal(badJsonBody.error, 'INVALID_JSON_BODY');
+
+    // Multi-select selectedGoals, combined primaryGoal, and researchNotice persist via /api/workspace
+    const multiGoalProfile = {
+      ...profile,
+      selectedGoals: [
+        'Where customers get stuck',
+        'How to stand out from rivals',
+        'A quick win for this week',
+      ],
+      primaryGoal:
+        'Where customers get stuck · How to stand out from rivals · A quick win for this week · Focus on morning commuters before Friday launch and test subscription bundle pricing in neighborhood cafes.',
+    };
+    const multiDraftRes = await fetch(`${baseUrl}/api/research/founder-draft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile: multiGoalProfile }),
+    });
+    assert.equal(multiDraftRes.status, 201);
+    const multiDraftJson = (await multiDraftRes.json()) as {
+      job: {
+        isFounderDraftMode?: boolean;
+        reveals?: {
+          mirror?: { positioningSummary?: string };
+          growthPlan?: { tasks?: Array<{ whatToDo: string }> };
+        } | null;
+      };
+    };
+    assert.equal(multiDraftJson.job.isFounderDraftMode, true);
+    assert.ok(multiDraftJson.job.reveals?.mirror?.positioningSummary);
+    assert.equal((multiDraftJson.job.reveals?.growthPlan?.tasks?.length ?? 0) > 0, true);
+
+    const multiWsSave = await fetch(`${baseUrl}/api/workspace`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace: {
+          workspaceId: 'ws_multigoal_1',
+          profile: multiGoalProfile,
+          modules: [],
+          chatHistory: [],
+          researchNotice: 'Live research is taking a break. Your reveal is ready.',
+        },
+      }),
+    });
+    assert.equal(multiWsSave.status, 200);
+    const multiWsGet = await fetch(`${baseUrl}/api/workspace/ws_multigoal_1`);
+    assert.equal(multiWsGet.status, 200);
+    const multiWsJson = (await multiWsGet.json()) as {
+      workspace: {
+        profile: { selectedGoals?: string[]; primaryGoal: string };
+        researchNotice?: string | null;
+      };
+    };
+    assert.deepEqual(multiWsJson.workspace.profile.selectedGoals, multiGoalProfile.selectedGoals);
+    assert.equal(
+      multiWsJson.workspace.profile.primaryGoal.includes('morning commuters'),
+      true
+    );
+    assert.equal(
+      multiWsJson.workspace.researchNotice,
+      'Live research is taking a break. Your reveal is ready.'
+    );
+    await fetch(`${baseUrl}/api/workspace/ws_multigoal_1`, { method: 'DELETE' });
   } finally {
     if (prevKey !== undefined) {
       process.env.GEMINI_API_KEY = prevKey;

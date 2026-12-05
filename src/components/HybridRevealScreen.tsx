@@ -9,11 +9,14 @@ import {
   Flame,
   LayoutGrid,
   Layers,
+  RefreshCw,
   Sparkles,
   Users,
 } from 'lucide-react';
 import { trackEvent } from '../lib/analytics.ts';
+import { LIVE_RESEARCH_FALLBACK_NOTICE } from '../lib/researchClient.ts';
 import { sanitizeExternalHref } from '../lib/share.ts';
+import { soundFx } from '../lib/soundFx.ts';
 import type {
   CompetitorDeepIntel,
   CompetitorItem,
@@ -27,9 +30,9 @@ import type {
   RoadmapTaskStatus,
 } from '../types/jammie.ts';
 import { FiveGatesOverview } from './gates/FiveGatesOverview.tsx';
+import { OriginBadge } from './gates/GateHelpers.tsx';
 import { GateBlindSpot } from './gates/GateBlindSpot.tsx';
 import { GateBuyers } from './gates/GateBuyers.tsx';
-import { EvidenceBadge } from './gates/GateHelpers.tsx';
 import { GateMirror } from './gates/GateMirror.tsx';
 import { GateNextMoves } from './gates/GateNextMoves.tsx';
 import { RivalSelectorArena } from './gates/RivalSelectorArena.tsx';
@@ -40,6 +43,8 @@ interface HybridRevealScreenProps {
   modules: ResearchModuleResult[];
   reveals: RevealData;
   isFounderDraftMode: boolean;
+  researchNotice?: string | null;
+  isRetryingResearch?: boolean;
   gate: RevealGateView;
   visitedGates: RevealGateNumber[];
   spillReplayKey?: number;
@@ -54,6 +59,7 @@ interface HybridRevealScreenProps {
   onEnrichCompetitor: (competitorId: string, deepIntel: CompetitorDeepIntel) => void;
   onAskJammieAboutCompetitor: (competitor: CompetitorItem) => void;
   onExploreOpportunity: (opp: OpportunityItem) => void;
+  onRetryLiveResearch: () => void;
   onOpenPlan: () => void;
   onOpenCard: () => void;
   onOpenHQ: () => void;
@@ -78,6 +84,8 @@ export function HybridRevealScreen({
   modules,
   reveals,
   isFounderDraftMode,
+  researchNotice,
+  isRetryingResearch = false,
   gate,
   visitedGates,
   spillReplayKey = 0,
@@ -89,6 +97,7 @@ export function HybridRevealScreen({
   onEnrichCompetitor,
   onAskJammieAboutCompetitor,
   onExploreOpportunity,
+  onRetryLiveResearch,
   onOpenPlan,
   onOpenCard,
   onOpenHQ,
@@ -102,22 +111,61 @@ export function HybridRevealScreen({
   }, [gate]);
 
   const activeGateNum = gate === 'overview' ? null : gate;
+  const noticeText =
+    researchNotice ??
+    (isFounderDraftMode ? LIVE_RESEARCH_FALLBACK_NOTICE : null);
+
+  const switchGate = (nextGate: RevealGateView) => {
+    if (nextGate === 'overview') {
+      soundFx.playScreenSwitch();
+    } else {
+      soundFx.playSpillSelect();
+    }
+    onGateChange(nextGate);
+  };
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-7">
-      {/* Draft Mode Disclosure if offline */}
-      {isFounderDraftMode && (
-        <div className="rounded-2xl border border-[#F5A54A] bg-[#281B18] px-5 py-3.5 text-xs sm:text-sm text-[#FFF4E2] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <span>
-            <strong>Founder-Drafted Workspace:</strong> External competitor figures were not fabricated while live search was offline. Re-run anytime inside Market Watch.
-          </span>
-          <button
-            type="button"
-            onClick={onOpenHQ}
-            className="font-mono text-xs font-bold text-[#F5A54A] underline underline-offset-4 shrink-0 cursor-pointer"
-          >
-            Open Market Watch
-          </button>
+      {/* Calm Non-Blocking Signal Disclosure Notice */}
+      {noticeText && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-[#F5A54A]/70 bg-[#281B18] px-4 sm:px-5 py-3 text-xs sm:text-sm text-[#FFF4E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-1">
+            <p className="font-medium text-[#FFF4E2]">{noticeText}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <OriginBadge origin="founder_input" compact />
+              {profile.extractedSite && (
+                <OriginBadge origin="website_signal" compact />
+              )}
+              <OriginBadge origin="ai_hypothesis" compact />
+            </div>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              disabled={isRetryingResearch}
+              onClick={onRetryLiveResearch}
+              className="font-mono text-xs font-bold text-[#F5A54A] hover:text-[#FFF4E2] underline underline-offset-4 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isRetryingResearch ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>
+                {isRetryingResearch ? 'Refreshing...' : 'Retry live research'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenHQ}
+              className="font-mono text-xs text-[#D9C9BC] hover:text-[#FFF4E2] underline underline-offset-4 cursor-pointer"
+            >
+              My HQ
+            </button>
+          </div>
         </div>
       )}
 
@@ -135,18 +183,18 @@ export function HybridRevealScreen({
         />
       ) : (
         <>
-          {/* Gate Navigation Strip with "All 5 Spills" Back Button */}
-          <div className="rounded-2xl border border-[#3F2D28] bg-[#281B18] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onGateChange('overview')}
-                className="jammie-btn-secondary px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <LayoutGrid className="w-3.5 h-3.5 text-[#D7192F]" aria-hidden="true" />
-                <span>Five Spills</span>
-              </button>
+          {/* Clean Active Spill Switcher */}
+          <div className="rounded-2xl border border-[#3F2D28] bg-[#281B18] p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => switchGate('overview')}
+              className="jammie-btn-secondary px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-[#D7192F]" aria-hidden="true" />
+              <span>Five Spills</span>
+            </button>
 
+            <div className="flex flex-wrap items-center gap-1.5">
               {GATES.map((g) => {
                 const Icon = g.icon;
                 const active = gate === g.id;
@@ -154,10 +202,10 @@ export function HybridRevealScreen({
                   <button
                     key={g.id}
                     type="button"
-                    onClick={() => onGateChange(g.id)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                    onClick={() => switchGate(g.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
                       active
-                        ? 'bg-[#D7192F] text-[#FFF4E2] border-2 border-[#1E1412] shadow-[3px_3px_0px_#FFF4E2]'
+                        ? 'bg-[#D7192F] text-[#FFF4E2] border-2 border-[#1E1412] shadow-[2px_2px_0px_#FFF4E2]'
                         : 'bg-[#1E1412] text-[#D9C9BC] border border-[#3F2D28] hover:border-[#FF8FA3] hover:text-[#FFF4E2]'
                     }`}
                   >
@@ -166,13 +214,6 @@ export function HybridRevealScreen({
                   </button>
                 );
               })}
-            </div>
-
-            <div className="flex items-center gap-2.5 shrink-0">
-              {teaser && <EvidenceBadge tag={teaser.tag} confidence={teaser.confidence} compact />}
-              <span className="font-mono text-xs font-bold text-[#F5A54A] tabular-nums">
-                Gate 0{gate} of 5
-              </span>
             </div>
           </div>
 
@@ -234,23 +275,23 @@ export function HybridRevealScreen({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => onGateChange('overview')}
+                onClick={() => switchGate('overview')}
                 className="jammie-btn-dark px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-[#FF8FA3]" aria-hidden="true" />
-                <span>Back to Five Spills</span>
+                <span>Five Spills</span>
               </button>
 
               {activeGateNum && activeGateNum > 1 && (
                 <button
                   type="button"
                   onClick={() =>
-                    onGateChange((activeGateNum - 1) as RevealGateNumber)
+                    switchGate((activeGateNum - 1) as RevealGateNumber)
                   }
                   className="jammie-btn-dark px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Previous Gate (0{activeGateNum - 1})</span>
+                  <span>Previous (0{activeGateNum - 1})</span>
                 </button>
               )}
             </div>
@@ -258,12 +299,13 @@ export function HybridRevealScreen({
             {activeGateNum && activeGateNum < 5 ? (
               <button
                 type="button"
+                onMouseEnter={() => soundFx.playHover()}
                 onClick={() =>
-                  onGateChange((activeGateNum + 1) as RevealGateNumber)
+                  switchGate((activeGateNum + 1) as RevealGateNumber)
                 }
                 className="jammie-btn-primary px-5 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <span>Next Gate (0{activeGateNum + 1})</span>
+                <span>Next Spill (0{activeGateNum + 1})</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             ) : (
@@ -273,14 +315,15 @@ export function HybridRevealScreen({
                   onClick={onOpenCard}
                   className="jammie-btn-secondary px-4 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer"
                 >
-                  Reality Card Studio
+                  Reality Card
                 </button>
                 <button
                   type="button"
+                  onMouseEnter={() => soundFx.playHover()}
                   onClick={onOpenPlan}
                   className="jammie-btn-primary px-5 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <span>Full 30-Day Growth Plan</span>
+                  <span>30-Day Growth Plan</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -310,39 +353,75 @@ export function HybridRevealScreen({
         </button>
 
         {showModulesDrawer && (
-          <div className="px-5 pb-5 pt-3 grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-[#3F2D28]">
-            {modules.map((mod) => (
-              <div
-                key={mod.id}
-                className="rounded-xl border border-[#3F2D28] bg-[#160D0C] p-4 space-y-2"
-              >
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="font-bold text-[#FFF4E2]">{mod.title}</span>
-                  <span className="text-[#F5A54A] uppercase">{mod.status}</span>
-                </div>
-                <p className="text-xs text-[#D9C9BC] leading-relaxed">
-                  {mod.summary}
-                </p>
-                {mod.sources.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {mod.sources.slice(0, 3).map((src, idx) => {
-                      const href = sanitizeExternalHref(src.sourceUrl);
-                      return href ? (
-                        <a
-                          key={idx}
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-[11px] text-[#F5A54A] underline underline-offset-2 inline-flex items-center gap-1 hover:text-[#FFF4E2]"
-                        >
-                          <span>{src.sourceName.slice(0, 32)}</span>
-                        </a>
-                      ) : null;
-                    })}
-                  </div>
+          <div className="px-5 pb-5 pt-3 space-y-4 border-t border-[#3F2D28]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <OriginBadge origin="founder_input" compact />
+                {profile.extractedSite && (
+                  <OriginBadge origin="website_signal" compact />
                 )}
+                {!isFounderDraftMode && (
+                  <OriginBadge origin="live_research" compact />
+                )}
+                <OriginBadge origin="ai_hypothesis" compact />
               </div>
-            ))}
+              {isFounderDraftMode && (
+                <button
+                  type="button"
+                  onClick={onRetryLiveResearch}
+                  className="font-mono text-xs font-bold text-[#F5A54A] hover:text-[#FFF4E2] underline underline-offset-4 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Retry live research</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {modules.map((mod) => (
+                <div
+                  key={mod.id}
+                  className="rounded-xl border border-[#3F2D28] bg-[#160D0C] p-4 space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="font-bold text-[#FFF4E2]">{mod.title}</span>
+                    <OriginBadge
+                      origin={
+                        mod.id === 'company_xray' && profile.extractedSite
+                          ? 'website_signal'
+                          : mod.status === 'completed'
+                            ? 'live_research'
+                            : mod.id === 'company_xray'
+                              ? 'founder_input'
+                              : 'ai_hypothesis'
+                      }
+                      compact
+                    />
+                  </div>
+                  <p className="text-xs text-[#D9C9BC] leading-relaxed">
+                    {mod.summary}
+                  </p>
+                  {mod.sources.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {mod.sources.slice(0, 3).map((src, idx) => {
+                        const href = sanitizeExternalHref(src.sourceUrl);
+                        return href ? (
+                          <a
+                            key={idx}
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-[11px] text-[#F5A54A] underline underline-offset-2 inline-flex items-center gap-1 hover:text-[#FFF4E2]"
+                          >
+                            <span>{src.sourceName.slice(0, 32)}</span>
+                          </a>
+                        ) : null;
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

@@ -1,29 +1,74 @@
 import { ExternalLink } from 'lucide-react';
 import { sanitizeExternalHref } from '../../lib/share.ts';
-import type { EvidenceTag } from '../../types/jammie.ts';
+import type { EvidenceOrigin, EvidenceTag } from '../../types/jammie.ts';
+
+const ORIGIN_META: Record<
+  EvidenceOrigin,
+  { label: string; classes: string }
+> = {
+  founder_input: {
+    label: 'Founder input',
+    classes: 'bg-[#F4E7D2] text-[#1E1412] border-[#C98A3D]',
+  },
+  website_signal: {
+    label: 'Website signal',
+    classes: 'bg-[#E9F7EE] text-[#1F7A3A] border-[#78C794]',
+  },
+  live_research: {
+    label: 'Live research',
+    classes: 'bg-[#E9F7EE] text-[#1F7A3A] border-[#78C794]',
+  },
+  ai_hypothesis: {
+    label: 'AI hypothesis',
+    classes: 'bg-[#FDECEF] text-[#B3122A] border-[#F49EB0]',
+  },
+};
+
+export function OriginBadge({
+  origin,
+  compact = false,
+}: {
+  origin: EvidenceOrigin;
+  compact?: boolean;
+}) {
+  const meta = ORIGIN_META[origin];
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border font-mono font-bold uppercase ${
+        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]'
+      } ${meta.classes}`}
+    >
+      {meta.label}
+    </span>
+  );
+}
 
 export function EvidenceBadge({
   tag,
   confidence,
+  origin,
   compact = false,
 }: {
   tag: EvidenceTag | string;
   confidence?: string;
+  origin?: EvidenceOrigin;
   compact?: boolean;
 }) {
-  const styles =
-    tag === 'fact'
+  const styles = origin
+    ? ORIGIN_META[origin].classes
+    : tag === 'fact'
       ? 'bg-[#E9F7EE] text-[#1F7A3A] border-[#78C794]'
       : tag === 'estimate'
         ? 'bg-[#FDF4E3] text-[#8E5718] border-[#E4B878]'
         : 'bg-[#FDECEF] text-[#B3122A] border-[#F49EB0]';
 
-  const label =
-    tag === 'fact'
-      ? 'Verified Fact'
+  const label = origin
+    ? ORIGIN_META[origin].label
+    : tag === 'fact'
+      ? 'Live research'
       : tag === 'estimate'
         ? 'Estimate'
-        : 'AI Hypothesis';
+        : 'AI hypothesis';
 
   return (
     <span

@@ -15,18 +15,21 @@ const DETECTIVE_QUIPS = [
   'extra jam, sharp radar',
 ];
 
+export type MascotGuideProp = 'loupe' | 'stamps' | 'pin' | 'notebook' | 'jar';
+
 interface ToasterStage3DProps {
   mood?: ToasterDetectiveState;
+  guideProp?: MascotGuideProp;
   scrollProgress?: number;
   typingPulse?: number;
   burstKey?: number;
   compact?: boolean;
+  frameless?: boolean;
   showPlaques?: boolean;
   onPopToast?: () => void;
   className?: string;
 }
 
-const _pointerVec = new THREE.Vector2(0, 0);
 const _particleObj = new THREE.Object3D();
 
 function detectSoftwareWebGL(): boolean {
@@ -46,10 +49,12 @@ function detectSoftwareWebGL(): boolean {
 
 export function ToasterStage3D({
   mood = 'welcoming',
+  guideProp,
   scrollProgress = 0,
   typingPulse = 0,
   burstKey = 0,
   compact = false,
+  frameless = false,
   showPlaques = true,
   onPopToast,
   className = '',
@@ -57,10 +62,10 @@ export function ToasterStage3D({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef(scrollProgress);
   const moodRef = useRef<ToasterDetectiveState>(mood);
+  const guidePropRef = useRef<MascotGuideProp | undefined>(guideProp);
   const popImpulseRef = useRef(0);
   const secretToastImpulseRef = useRef(0);
   const dialTargetRef = useRef(0);
-  const pointerTargetRef = useRef({ x: 0, y: 0 });
   const triggerBurstRef = useRef<((power: number) => void) | null>(null);
 
   const [webglFailed, setWebglFailed] = useState(false);
@@ -69,6 +74,7 @@ export function ToasterStage3D({
 
   scrollRef.current = scrollProgress;
   moodRef.current = mood;
+  guidePropRef.current = guideProp;
 
   useEffect(() => {
     if (typingPulse > 0) {
@@ -133,7 +139,9 @@ export function ToasterStage3D({
     mount.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x1e1412, compact ? 0.018 : 0.024);
+    scene.fog = frameless
+      ? null
+      : new THREE.FogExp2(0x1e1412, compact ? 0.018 : 0.024);
 
     const width = Math.max(mount.clientWidth, 220);
     const height = Math.max(mount.clientHeight, 220);
@@ -143,10 +151,11 @@ export function ToasterStage3D({
       0.1,
       50
     );
-    const baseCamZ = compact ? 5.6 : 7.5;
-    const baseCamY = compact ? 2.15 : 2.45;
+    const baseCamZ = compact ? (frameless ? 6.1 : 5.6) : 7.5;
+    const baseCamY = compact ? (frameless ? 2.28 : 2.15) : 2.45;
+    const lookY = frameless ? 1.4 : 1.32;
     camera.position.set(0.15, baseCamY, baseCamZ);
-    camera.lookAt(0, 1.32, 0);
+    camera.lookAt(0, lookY, 0);
     renderer.setSize(width, height, false);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -234,8 +243,6 @@ export function ToasterStage3D({
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
-    let smoothPointerX = 0;
-    let smoothPointerY = 0;
     let smoothScroll = 0;
     let currentPop = 0;
     let currentSecretPop = 0;
@@ -266,11 +273,6 @@ export function ToasterStage3D({
       const elapsed = clock.getElapsedTime();
       const activeMood = moodRef.current;
 
-      const targetX = prefersReducedMotion ? 0 : pointerTargetRef.current.x;
-      const targetY = prefersReducedMotion ? 0 : pointerTargetRef.current.y;
-
-      smoothPointerX = THREE.MathUtils.damp(smoothPointerX, targetX, 7, delta);
-      smoothPointerY = THREE.MathUtils.damp(smoothPointerY, targetY, 7, delta);
       smoothScroll = THREE.MathUtils.damp(
         smoothScroll,
         scrollRef.current,
@@ -370,14 +372,20 @@ export function ToasterStage3D({
           break;
       }
 
+      const activeGuide = guidePropRef.current;
+      if (activeGuide === 'loupe') {
+        targetLoupe = Math.max(targetLoupe, 0.85);
+      }
+
       loupeFocus = THREE.MathUtils.damp(loupeFocus, targetLoupe, 9, delta);
 
       const idleFloat = prefersReducedMotion ? 0 : Math.sin(elapsed * 1.5) * 0.055;
+      const gentleSway = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.06;
       rig.root.rotation.y =
-        smoothPointerX * 0.34 + smoothScroll * Math.PI * 0.4 + moodRotY;
+        gentleSway + smoothScroll * Math.PI * 0.4 + moodRotY;
       rig.root.rotation.x = THREE.MathUtils.damp(
         rig.root.rotation.x,
-        smoothPointerY * 0.14 - smoothScroll * 0.12 + moodTiltX,
+        -smoothScroll * 0.12 + moodTiltX,
         9,
         delta
       );
@@ -398,16 +406,34 @@ export function ToasterStage3D({
       rig.loupeGroup.rotation.z = THREE.MathUtils.lerp(-0.45, 0.04, loupeFocus);
       rig.loupeGroup.scale.setScalar(THREE.MathUtils.lerp(0.72, 1.06, loupeFocus));
 
+      // Step-guide props on Jammie's left side
+      const propBob = prefersReducedMotion ? 0 : Math.sin(elapsed * 2.2) * 0.05;
+      rig.guideStampsGroup.visible = activeGuide === 'stamps';
+      rig.guideStampsGroup.position.y = 1.48 + propBob;
+      rig.guideStampsGroup.rotation.y = prefersReducedMotion
+        ? 0.2
+        : 0.2 + Math.sin(elapsed * 1.4) * 0.12;
+
+      rig.guidePinGroup.visible = activeGuide === 'pin';
+      rig.guidePinGroup.position.y =
+        1.54 + (prefersReducedMotion ? 0 : Math.abs(Math.sin(elapsed * 2.6)) * 0.08);
+
+      rig.guideNotebookGroup.visible = activeGuide === 'notebook';
+      rig.guideNotebookGroup.position.y = 1.46 + propBob;
+
+      rig.guideJarGroup.visible = activeGuide === 'jar';
+      rig.guideJarGroup.position.y = 1.48 + propBob;
+      rig.guideJarGroup.rotation.y = prefersReducedMotion
+        ? -0.25
+        : -0.25 + Math.sin(elapsed * 1.6) * 0.15;
+
       // Detective cap subtle bob with toast pop
       rig.detectiveHatGroup.position.y = 2.06 + currentPop * 0.14;
       rig.detectiveHatGroup.rotation.z = 0.22 + currentPop * 0.08;
 
-      // Eye pointer-tracking + blinking + state shapes
-      const pupilOffsetX =
-        activeMood === 'thinking'
-          ? 0.042
-          : THREE.MathUtils.clamp(smoothPointerX * 0.05, -0.05, 0.05);
-      const pupilOffsetY = THREE.MathUtils.clamp(-smoothPointerY * 0.04, -0.04, 0.04);
+      // Calm natural gaze + blinking + state shapes
+      const pupilOffsetX = activeMood === 'thinking' ? 0.036 : 0;
+      const pupilOffsetY = activeMood === 'discovering' ? 0.015 : 0;
       rig.pupilLeft.position.set(pupilOffsetX, pupilOffsetY, 0.05);
       rig.pupilRight.position.set(pupilOffsetX, pupilOffsetY, 0.05);
 
@@ -602,9 +628,8 @@ export function ToasterStage3D({
           : Math.sin(elapsed * 1.3 + p.phase) * p.orbitRadius;
         const spread = 1 + smoothScroll * 0.25 + currentPop * 0.2;
         p.group.position.set(
-          p.basePos.x * spread +
-            smoothPointerX * (idx % 2 === 0 ? -0.25 : 0.25),
-          p.basePos.y + floatY + smoothPointerY * 0.18,
+          p.basePos.x * spread,
+          p.basePos.y + floatY,
           p.basePos.z + currentPop * (idx % 2 === 0 ? 0.28 : -0.18)
         );
         p.group.rotation.y =
@@ -612,9 +637,9 @@ export function ToasterStage3D({
         p.group.rotation.z = (idx % 2 === 0 ? -0.06 : 0.06) + currentPop * 0.08;
       });
 
-      camera.position.x = 0.15 + smoothPointerX * 0.32;
-      camera.position.y = baseCamY - smoothPointerY * 0.2 + smoothScroll * 0.35;
-      camera.lookAt(0, 1.32 + smoothScroll * 0.15, 0);
+      camera.position.x = 0.15;
+      camera.position.y = baseCamY + smoothScroll * 0.35;
+      camera.lookAt(0, lookY + smoothScroll * 0.15, 0);
 
       renderer.render(scene, camera);
 
@@ -644,23 +669,7 @@ export function ToasterStage3D({
         mount.removeChild(canvas);
       }
     };
-  }, [compact, showPlaques]);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    _pointerVec.set(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      ((e.clientY - rect.top) / rect.height) * 2 - 1
-    );
-    pointerTargetRef.current.x = THREE.MathUtils.clamp(_pointerVec.x, -1, 1);
-    pointerTargetRef.current.y = THREE.MathUtils.clamp(_pointerVec.y, -1, 1);
-  };
-
-  const handlePointerLeave = () => {
-    pointerTargetRef.current.x = 0;
-    pointerTargetRef.current.y = 0;
-  };
+  }, [compact, frameless, showPlaques]);
 
   const handleTriggerPop = () => {
     popImpulseRef.current = 1.25;
@@ -689,13 +698,10 @@ export function ToasterStage3D({
   return (
     <div
       className={`relative w-full h-full select-none cursor-pointer ${className}`}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
       onClick={handleTriggerPop}
       role="button"
       tabIndex={0}
       aria-label="Interactive 3D Jammie Toaster Detective — click to pop the toast"
-      data-cursor-label="INSPECT"
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -704,14 +710,11 @@ export function ToasterStage3D({
       }}
     >
       <div ref={containerRef} className="w-full h-full" />
-      {!compact && (
-        <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] font-mono text-[#D9C9BC]">
-          <span>move to look · tap jammie to pop</span>
-          {quip && (
-            <span className="font-bold text-[#1E1412] bg-[#FFF4E2] px-2.5 py-0.5 rounded-md border border-[#1E1412]">
-              {quip}
-            </span>
-          )}
+      {!compact && quip && (
+        <div className="pointer-events-none absolute bottom-3 right-3">
+          <span className="font-mono text-[11px] font-bold text-[#1E1412] bg-[#FFF4E2] px-2.5 py-0.5 rounded-md border border-[#1E1412]">
+            {quip}
+          </span>
         </div>
       )}
       {compact && quip && (

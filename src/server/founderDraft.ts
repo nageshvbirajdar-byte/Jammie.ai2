@@ -315,24 +315,24 @@ export function buildFounderDraftBundle(profile: FounderProfile): {
     : [];
 
   const teaser: InstantTeaser = {
-    classification: `${profile.stage.toUpperCase()} · Founder-Drafted Workspace`,
+    classification: `${profile.stage.toUpperCase()} · Founder Workspace`,
     marketCategory: profile.industry || 'Emerging / Custom Category',
     initialAlternatives: [
       'Manual spreadsheets / DIY workarounds (status quo)',
-      'Live web competitor lookup unavailable without Gemini research key',
+      'Additional live alternatives available upon refresh',
     ],
     promisingArea: `Sharpening differentiation for ${profile.targetCustomer} around "${profile.primaryGoal}".`,
-    teaserHeadline: 'Live web research is currently offline — working strictly from your verified input.',
+    teaserHeadline: 'Your reveal is ready with founder input and available signals.',
     teaserInsight: siteSummary
-      ? `Extracted live website context (${siteSummary}). No competitor claims or market metrics were fabricated while live search is offline.`
-      : 'No external competitor metrics were invented. Once live Gemini Search research is connected, click Retry Investigation to populate verified market sources.',
+      ? `Built from your story and public website signal (${siteSummary}). No competitor claims or market numbers were invented.`
+      : 'Built strictly from your founder story without inventing competitor facts or market metrics. You can refresh live signals anytime.',
     tag: profile.extractedSite ? 'fact' : 'hypothesis',
     confidence: profile.extractedSite ? 'medium' : 'low',
     sourceName: profile.extractedSite?.title,
     sourceUrl: profile.extractedSite?.url,
     accessedAt: now,
     limitationNote:
-      'Live Google Search grounding did not run in Founder-Drafted mode; external competitor and demand data remain unverified until Retry.',
+      'Live web research took a break; external competitor data stays unlabeled until you refresh live research.',
   };
 
   const modules: ResearchModuleResult[] = RESEARCH_MODULE_DEFINITIONS.map((def) => ({
@@ -341,24 +341,24 @@ export function buildFounderDraftBundle(profile: FounderProfile): {
     status: 'limited',
     summary:
       def.id === 'company_xray' && siteSummary
-        ? `Grounded in founder input and extracted public site metadata: ${siteSummary}`
-        : 'Founder-drafted workspace placeholder — live web research pending retry.',
+        ? `Website signal + founder input: ${siteSummary}`
+        : 'Prepared from founder input and structured AI hypotheses while live research took a break.',
     claims: [
       {
         claim:
           def.id === 'company_xray'
-            ? `Offer stated as: ${profile.businessDescription}`
-            : `Pending live verification for ${def.title.toLowerCase()} in ${marketLabel}.`,
+            ? `Founder input: ${profile.businessDescription}`
+            : `AI hypothesis for ${def.title.toLowerCase()} in ${marketLabel}.`,
         tag: def.id === 'company_xray' ? 'fact' : 'hypothesis',
         confidence: def.id === 'company_xray' ? 'medium' : 'low',
         sourceName: profile.extractedSite?.title,
         sourceUrl: profile.extractedSite?.url,
         accessedAt: now,
-        limitationNote: 'Live external search was not executed in Founder-Drafted mode.',
+        limitationNote: 'Built without external search numbers; refresh live research anytime.',
       },
     ],
     sources: def.id === 'company_xray' ? sources : [],
-    limitationNote: 'Live AI research unavailable — retry to fetch external evidence.',
+    limitationNote: 'Built from founder input & AI hypotheses — refresh live research anytime.',
     updatedAt: now,
   }));
 

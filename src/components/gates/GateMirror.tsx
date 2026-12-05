@@ -192,8 +192,8 @@ export function GateMirror({
                     <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#8E5718]">
                       Your Intention
                     </span>
-                    <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#F4E7D2] border border-[#DFCBB1] text-[#1E1412]">
-                      Founder Brief
+                    <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#F4E7D2] border border-[#C98A3D] text-[#1E1412]">
+                      Founder input
                     </span>
                   </div>
 
@@ -244,6 +244,13 @@ export function GateMirror({
                     </span>
                     <EvidenceBadge
                       tag={mirror.tag}
+                      origin={
+                        siteUrl && mirror.tag === 'fact'
+                          ? 'website_signal'
+                          : mirror.tag === 'hypothesis'
+                            ? 'ai_hypothesis'
+                            : 'live_research'
+                      }
                       confidence={mirror.confidence}
                       compact
                     />

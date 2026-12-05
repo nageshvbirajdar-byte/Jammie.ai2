@@ -211,7 +211,14 @@ function normalizeProfileInput(raw: unknown): {
     location?.cityRegion ||
     'Global / Online';
   const primaryGoal =
-    sanitizePlainText(obj.primaryGoal, 220) || 'Find clearer positioning and growth opportunities';
+    sanitizePlainText(obj.primaryGoal, 500) ||
+    'Find clearer positioning and growth opportunities';
+  const selectedGoals = Array.isArray(obj.selectedGoals)
+    ? obj.selectedGoals
+        .slice(0, 6)
+        .map((g) => sanitizePlainText(g, 110))
+        .filter(Boolean)
+    : undefined;
 
   const websiteUrl = sanitizePublicUrl(obj.websiteUrl);
   const businessName = sanitizePlainText(obj.businessName, 100) || undefined;
@@ -244,6 +251,7 @@ function normalizeProfileInput(raw: unknown): {
       targetCustomer,
       geography,
       primaryGoal,
+      ...(selectedGoals && selectedGoals.length > 0 ? { selectedGoals } : {}),
       websiteUrl,
       businessName,
       industry,
@@ -262,6 +270,7 @@ function fingerprintProfile(profile: FounderProfile): string {
     profile.targetCustomer.toLowerCase(),
     profile.geography.toLowerCase(),
     profile.primaryGoal.toLowerCase(),
+    profile.selectedGoals ?? [],
     profile.websiteUrl || '',
     profile.businessName || '',
     profile.location?.operationModel || '',
@@ -877,6 +886,10 @@ export function createApp() {
           ? raw.lastJobId
           : null,
       isFounderDraftMode: Boolean(raw.isFounderDraftMode),
+      researchNotice:
+        typeof raw.researchNotice === 'string'
+          ? sanitizePlainText(raw.researchNotice, 220) || null
+          : null,
       savedRealityCard: raw.savedRealityCard ?? null,
       chatHistory: Array.isArray(raw.chatHistory) ? raw.chatHistory.slice(-24) : [],
       updatedAt: new Date().toISOString(),
@@ -1004,6 +1017,42 @@ export function createApp() {
     }
     return res.json({ shareCard: stored.record });
   });
+
+  // Never let /api/* fall through to SPA HTML index.html
+  app.use('/api', (_req, res) => {
+    return res.status(404).json({
+      error: 'API_ROUTE_NOT_FOUND',
+      message: 'Requested endpoint was not found.',
+    });
+  });
+
+  // Ensure JSON error payloads for malformed request bodies or uncaught API errors
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        return next(err);
+      }
+      const isJsonSyntax =
+        err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400;
+      if (isJsonSyntax) {
+        console.warn('[server] Malformed JSON request body on', req.path);
+        return res.status(400).json({
+          error: 'INVALID_JSON_BODY',
+          message: 'Request body must be valid JSON.',
+        });
+      }
+      console.error('[server] Unhandled error on', req.path);
+      return res.status(500).json({
+        error: 'INTERNAL_ERROR',
+        message: 'Something interrupted that request. Please retry.',
+      });
+    }
+  );
 
   return app;
 }

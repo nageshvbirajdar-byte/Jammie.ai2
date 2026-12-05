@@ -62,6 +62,11 @@
   mask-position: left center;
 }
 
+.jammie-wordmark-center {
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
 /* Warm Cream Editorial Surface */
 .jammie-card-cream {
   background-color: #FFF4E2;
@@ -186,6 +191,71 @@
   perspective: 1200px;
 }
 
+/* 3D Extruded Headline & Sculpted Landing Surfaces */
+.jammie-text-3d {
+  text-shadow:
+    0 1px 0 #7E0817,
+    0 2px 0 #720714,
+    0 3px 0 #660612,
+    0 4px 0 #59050F,
+    0 5px 0 #4A040C,
+    0 12px 24px rgba(24, 3, 6, 0.45);
+}
+
+.jammie-plaque-3d {
+  background: linear-gradient(180deg, #FFFDF8 0%, #FFF5E4 75%, #F5E5CB 100%);
+  border: 2.5px solid #1E1412;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.9),
+    0 6px 0 #6C0613,
+    0 10px 0 #1E1412,
+    0 20px 36px rgba(24, 3, 6, 0.38);
+}
+
+.jammie-pill-3d {
+  background: linear-gradient(180deg, #E71F37 0%, #C81127 56%, #9E091B 100%);
+  color: #FFFFFF;
+  border: 2.5px solid #1E1412;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.42),
+    inset 0 -3px 6px rgba(68, 3, 10, 0.45),
+    0 7px 0 #5E0510,
+    0 10px 0 #1E1412,
+    0 20px 34px rgba(30, 12, 14, 0.34);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 150ms ease;
+}
+
+.jammie-pill-3d:hover:not(:disabled) {
+  filter: brightness(1.04);
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.5),
+    inset 0 -3px 6px rgba(68, 3, 10, 0.45),
+    0 9px 0 #5E0510,
+    0 12px 0 #1E1412,
+    0 24px 40px rgba(30, 12, 14, 0.4);
+}
+
+.jammie-pill-3d:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.3),
+    0 2px 0 #5E0510,
+    0 4px 0 #1E1412,
+    0 8px 16px rgba(30, 12, 14, 0.3);
+}
+
+.jammie-nav-pill-3d {
+  background: linear-gradient(180deg, #FFFDF8 0%, #FFF4E2 82%, #F3E2C7 100%);
+  border: 2.5px solid #1E1412;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.9),
+    0 5px 0 #740715,
+    0 14px 28px rgba(24, 3, 6, 0.28);
+}
+
 /* Harmonize Leaflet controls & espresso grid canvas with Jammie */
 .leaflet-container {
   background-color: #18100E;
@@ -238,8 +308,16 @@
     transform: rotate(0deg) translateY(10px) scale(0.95);
     opacity: 0;
   }
-  35% {
-    transform: rotate(-6deg) translateY(0px) scale(1);
+  30% {
+    transform: rotate(-7deg) translateY(0px) scale(1);
+    opacity: 1;
+  }
+  72% {
+    transform: rotate(-37deg) translate(-8px, 5px) scale(1.01);
+    opacity: 1;
+  }
+  88% {
+    transform: rotate(-32.5deg) translate(-5px, 3px) scale(1);
     opacity: 1;
   }
   100% {
@@ -250,12 +328,42 @@
 
 @keyframes jamStreamDraw {
   from {
-    stroke-dashoffset: 520;
-    opacity: 0.25;
+    stroke-dashoffset: 540;
+    opacity: 0.2;
   }
   to {
     stroke-dashoffset: 0;
     opacity: 1;
+  }
+}
+
+@keyframes jamPoolSettle {
+  0% {
+    transform: scale(0.24, 0.2);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.06, 0.94);
+    opacity: 0.96;
+  }
+  78% {
+    transform: scale(0.97, 1.03);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1, 1);
+    opacity: 0.94;
+  }
+}
+
+@keyframes jamDropletRipple {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
   }
 }
 
@@ -268,14 +376,25 @@
 }
 
 .jammie-bottle-pour {
-  animation: jamBottleTilt 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: jamBottleTilt 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   transform-origin: center 65%;
 }
 
 .jammie-stream-draw {
-  stroke-dasharray: 520;
-  stroke-dashoffset: 520;
-  animation: jamStreamDraw 950ms 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  stroke-dasharray: 540;
+  stroke-dashoffset: 540;
+  animation: jamStreamDraw 980ms 210ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.jammie-pool-settle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: jamPoolSettle 1050ms 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  opacity: 0;
+}
+
+.jammie-droplet-ripple {
+  animation: jamDropletRipple 950ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -288,7 +407,9 @@
   .jammie-float-a,
   .jammie-float-b,
   .jammie-bottle-pour,
-  .jammie-stream-draw {
+  .jammie-stream-draw,
+  .jammie-pool-settle,
+  .jammie-droplet-ripple {
     animation: none !important;
   }
 
@@ -300,6 +421,11 @@
   .jammie-stream-draw {
     stroke-dashoffset: 0;
     opacity: 1;
+  }
+
+  .jammie-pool-settle {
+    transform: scale(1, 1);
+    opacity: 0.94;
   }
 
   *,

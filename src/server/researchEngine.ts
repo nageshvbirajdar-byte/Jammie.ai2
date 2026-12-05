@@ -222,7 +222,67 @@ function formatSafeUpstreamError(err: unknown): string {
   if (raw.includes('401') || raw.includes('403') || raw.includes('API_KEY_INVALID')) {
     return 'auth_error';
   }
+  if (raw.includes('MALFORMED_MODEL_JSON') || raw.includes('EMPTY_MODEL_RESPONSE')) {
+    return 'data_shape_error';
+  }
   return 'upstream_unavailable';
+}
+
+function isTransientUpstreamError(err: unknown): boolean {
+  const reason = formatSafeUpstreamError(err);
+  return (
+    reason === 'timeout' ||
+    reason === 'rate_limited' ||
+    reason === 'upstream_unavailable' ||
+    reason === 'data_shape_error'
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function safeParseModelJson(
+  rawText: string | undefined,
+  stage: string
+): Record<string, unknown> {
+  const text = (rawText ?? '').trim();
+  if (!text) {
+    console.warn(`[researchEngine] Empty model payload at stage=${stage}`);
+    throw new Error('EMPTY_MODEL_RESPONSE');
+  }
+
+  const stripped = text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  const tryParse = (candidate: string): Record<string, unknown> | null => {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = tryParse(stripped);
+  if (direct) return direct;
+
+  const firstBrace = stripped.indexOf('{');
+  const lastBrace = stripped.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    const sliced = tryParse(stripped.slice(firstBrace, lastBrace + 1));
+    if (sliced) return sliced;
+  }
+
+  console.warn(
+    `[researchEngine] Malformed JSON payload at stage=${stage}, len=${text.length}, htmlLike=${text.startsWith('<')}`
+  );
+  throw new Error('MALFORMED_MODEL_JSON');
 }
 
 async function generateWithModelFallback(
@@ -236,29 +296,40 @@ async function generateWithModelFallback(
   }
 ) {
   let lastError: unknown;
-  for (const entry of params.models) {
-    try {
-      return await withTimeout(
-        ai.models.generateContent({
-          model: entry.model,
-          contents: params.contents,
-          config: {
-            thinkingConfig: { thinkingLevel: entry.thinkingLevel },
-            ...(params.systemInstruction
-              ? { systemInstruction: params.systemInstruction }
-              : {}),
-            ...(params.responseMimeType
-              ? { responseMimeType: params.responseMimeType }
-              : {}),
-            ...(params.responseSchema
-              ? { responseSchema: params.responseSchema }
-              : {}),
-          },
-        }),
-        entry.timeoutMs
-      );
-    } catch (err) {
-      lastError = err;
+  for (let mIdx = 0; mIdx < params.models.length; mIdx++) {
+    const entry = params.models[mIdx];
+    const maxAttempts = mIdx === 0 ? 2 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await withTimeout(
+          ai.models.generateContent({
+            model: entry.model,
+            contents: params.contents,
+            config: {
+              thinkingConfig: { thinkingLevel: entry.thinkingLevel },
+              ...(params.systemInstruction
+                ? { systemInstruction: params.systemInstruction }
+                : {}),
+              ...(params.responseMimeType
+                ? { responseMimeType: params.responseMimeType }
+                : {}),
+              ...(params.responseSchema
+                ? { responseSchema: params.responseSchema }
+                : {}),
+            },
+          }),
+          entry.timeoutMs
+        );
+      } catch (err) {
+        lastError = err;
+        const canRetry = attempt + 1 < maxAttempts && isTransientUpstreamError(err);
+        if (canRetry) {
+          const backoffMs = 450 * Math.pow(2, attempt) + Math.floor(Math.random() * 180);
+          await sleep(backoffMs);
+          continue;
+        }
+        break;
+      }
     }
   }
   throw lastError ?? new Error('ALL_MODELS_FAILED');
@@ -378,7 +449,19 @@ ${sourceListText || 'None returned'}`,
       },
     });
 
-    const parsed = JSON.parse((jsonRes.text ?? '{}').trim());
+    const parsed = safeParseModelJson(jsonRes.text, 'quick_intelligence') as {
+      classification?: unknown;
+      marketCategory?: unknown;
+      initialAlternatives?: unknown;
+      promisingArea?: unknown;
+      teaserHeadline?: unknown;
+      teaserInsight?: unknown;
+      tag?: unknown;
+      confidence?: unknown;
+      sourceName?: unknown;
+      sourceUrl?: unknown;
+      limitationNote?: unknown;
+    };
     const now = new Date().toISOString();
     const validTags = new Set(['fact', 'estimate', 'hypothesis']);
     const validConf = new Set(['high', 'medium', 'low']);
@@ -407,8 +490,12 @@ ${sourceListText || 'None returned'}`,
       teaserInsight:
         sanitizePlainText(parsed.teaserInsight, 320) ||
         'Initial market context captured; deep modules are validating competitors and demand signals.',
-      tag: validTags.has(parsed.tag) ? parsed.tag : 'estimate',
-      confidence: validConf.has(parsed.confidence) ? parsed.confidence : 'medium',
+      tag: validTags.has(String(parsed.tag))
+        ? (parsed.tag as InstantTeaser['tag'])
+        : 'estimate',
+      confidence: validConf.has(String(parsed.confidence))
+        ? (parsed.confidence as InstantTeaser['confidence'])
+        : 'medium',
       sourceName:
         sanitizePlainText(parsed.sourceName, 90) || sources[0]?.sourceName,
       sourceUrl: parsedUrl,
@@ -420,13 +507,11 @@ ${sourceListText || 'None returned'}`,
   } catch (err) {
     const reason = formatSafeUpstreamError(err);
     const isTimeout = reason === 'timeout';
-    console.error('Quick intelligence failed:', reason, err);
+    console.error('[researchEngine] Quick intelligence failed:', reason);
     return {
       ok: false,
       errorCode: isTimeout ? 'TIMEOUT' : 'UPSTREAM_ERROR',
-      message: isTimeout
-        ? 'Quick market search timed out. You can retry or continue with a Founder-Drafted workspace.'
-        : `Live AI search encountered an issue (${reason}). Please retry in a moment.`,
+      message: 'Live research is taking a break right now.',
     };
   }
 }
@@ -1179,7 +1264,7 @@ ${sourcesText || 'Only founder-provided website if any'}`,
           },
         });
 
-    const parsed = JSON.parse((res.text ?? '{}').trim());
+    const parsed = safeParseModelJson(res.text, 'synthesize_deep_reveal') as Record<string, any>;
     const now = new Date().toISOString();
     const validTag = (v: unknown) =>
       v === 'fact' || v === 'estimate' || v === 'hypothesis' ? v : 'estimate';
@@ -1564,11 +1649,11 @@ ${sourcesText || 'Only founder-provided website if any'}`,
 
     return { ok: true, modules, reveals };
   } catch (err) {
-    console.error('Deep reveal synthesis failed:', err);
+    const reason = formatSafeUpstreamError(err);
+    console.error('[researchEngine] Deep reveal synthesis failed:', reason);
     return {
       ok: false,
-      errorMessage:
-        err instanceof Error ? err.message : 'Synthesis encountered an error.',
+      errorMessage: 'Live research synthesis is temporarily unavailable.',
     };
   }
 }
@@ -1746,7 +1831,7 @@ ${sourcesText || 'None returned'}`,
       },
     });
 
-    const parsed = JSON.parse((jsonRes.text ?? '{}').trim());
+    const parsed = safeParseModelJson(jsonRes.text, 'deep_competitor_intel');
     const deepIntel: CompetitorDeepIntel = {
       strongerThanYou: sanitizeDimensionPoints(parsed.strongerThanYou),
       youStrongerThanThem: sanitizeDimensionPoints(parsed.youStrongerThanThem, 'hypothesis'),
@@ -1763,7 +1848,7 @@ ${sourcesText || 'None returned'}`,
 
     return { ok: true, deepIntel };
   } catch (err) {
-    console.error('Deep competitor teardown failed:', err);
+    console.error('[researchEngine] Deep competitor teardown failed:', formatSafeUpstreamError(err));
     return {
       ok: false,
       errorCode: 'UPSTREAM_ERROR',
@@ -1790,31 +1875,102 @@ export async function runAskJammie(params: {
     };
   }
 
+  const workspaceId = sanitizePlainText(params.workspace.workspaceId || 'active', 40);
   const profileText = params.workspace.profile
     ? formatProfileContext(params.workspace.profile)
     : 'Profile not provided';
+
+  const teaserText = params.workspace.teaser
+    ? `Classification: ${params.workspace.teaser.classification} | Category: ${params.workspace.teaser.marketCategory} | Headline: ${params.workspace.teaser.teaserHeadline} (${params.workspace.teaser.tag}, ${params.workspace.teaser.confidence} confidence)`
+    : 'Not available';
+
+  const mirrorText = params.workspace.reveals?.mirror
+    ? `Offer: ${params.workspace.reveals.mirror.whatYouOffer}\nAudience: ${params.workspace.reveals.mirror.whoYouServe}\nPositioning: ${params.workspace.reveals.mirror.positioningSummary}\nDifferentiation: ${params.workspace.reveals.mirror.keyDifferentiation}`
+    : 'Not yet generated';
 
   const competitorsText =
     params.workspace.reveals?.competitors
       ?.map(
         (c) =>
-          `- ${c.name} (${c.category}${c.distanceKm != null ? `, ${c.distanceKm} km away` : ''}): ${c.positioning}`
+          `- ${c.name} (${c.category}, ${c.tag}${c.distanceKm != null ? `, ${c.distanceKm} km away` : ''}): ${c.positioning} | Strengths: ${c.strengths} | Gaps: ${c.gaps}${c.publicPricing ? ` | Public Pricing: ${c.publicPricing}` : ''}`
       )
       .join('\n') || 'None mapped yet';
 
-  const savedOpps =
-    params.workspace.reveals?.opportunities
-      ?.map((o) => `- [${o.status}] ${o.title}: ${o.description}`)
+  const customerText = params.workspace.reveals?.customer
+    ? [
+        `Buying drivers: ${params.workspace.reveals.customer.buyingDrivers.join('; ') || 'None noted'}`,
+        `Objections: ${params.workspace.reveals.customer.purchaseObjections.join('; ') || 'None noted'}`,
+        `Unmet needs: ${params.workspace.reveals.customer.unmetNeeds.join('; ') || 'None noted'}`,
+        `Observed signals: ${
+          params.workspace.reveals.customer.observedSignals
+            .map((s) => `${s.claim} [${s.tag}]`)
+            .join('; ') || 'None observed'
+        }`,
+      ].join('\n')
+    : 'Not yet generated';
+
+  const opportunities = params.workspace.reveals?.opportunities ?? [];
+  const savedOppsList = opportunities.filter((o) => o.status === 'saved');
+  const allOppsText =
+    opportunities
+      .map(
+        (o) =>
+          `- [${o.status.toUpperCase()}] ${o.title} (${o.tag}, ${o.estimatedEffort}, ${o.estimatedCost}): ${o.description} | Experiment: ${o.suggestedExperiment}`
+      )
       .join('\n') || 'None yet';
 
-  const planStatus =
-    params.workspace.reveals?.growthPlan?.tasks
-      ?.map((t) => `- Week ${t.week} [${t.status}]: ${t.whatToDo}`)
-      .join('\n') || 'None yet';
+  const plan = params.workspace.reveals?.growthPlan;
+  const planStatus = plan
+    ? `${plan.planTitle} (${plan.stageLabel}; Budget fit: ${plan.budgetFitNote})\n` +
+      plan.tasks
+        .map(
+          (t) =>
+            `- Week ${t.week} [${t.status}]: ${t.whatToDo} | How: ${t.howToExecute} | Metric: ${t.successMetric}`
+        )
+        .join('\n')
+    : 'None yet';
 
   const blindSpotText = params.workspace.reveals?.blindSpot
-    ? `${params.workspace.reveals.blindSpot.title} — ${params.workspace.reveals.blindSpot.explanation}`
+    ? `${params.workspace.reveals.blindSpot.title} (${params.workspace.reveals.blindSpot.tag}, ${params.workspace.reveals.blindSpot.confidence} confidence) — ${params.workspace.reveals.blindSpot.explanation}\nEvidence: ${params.workspace.reveals.blindSpot.evidenceSummary}\nUnknowns: ${params.workspace.reveals.blindSpot.explicitUnknowns}`
     : 'Not yet generated';
+
+  const modulesText =
+    params.workspace.modules
+      ?.map((m) => `- ${m.title} [${m.status}]: ${m.summary}`)
+      .join('\n') || 'None available';
+
+  const workspaceSources: EvidenceSource[] = [];
+  const seenSourceUrls = new Set<string>();
+  const pushSource = (s?: EvidenceSource | null) => {
+    if (!s?.sourceUrl) return;
+    const cleanUrl = sanitizePublicUrl(s.sourceUrl);
+    if (!cleanUrl || seenSourceUrls.has(cleanUrl)) return;
+    seenSourceUrls.add(cleanUrl);
+    workspaceSources.push({
+      sourceName: sanitizePlainText(s.sourceName, 90) || cleanUrl,
+      sourceUrl: cleanUrl,
+      accessedAt: s.accessedAt,
+    });
+  };
+  params.workspace.modules?.forEach((m) => m.sources?.forEach(pushSource));
+  params.workspace.reveals?.blindSpot?.sources?.forEach(pushSource);
+  params.workspace.reveals?.competitors?.forEach((c) => {
+    if (c.sourceUrl) {
+      pushSource({
+        sourceName: c.sourceName || c.name,
+        sourceUrl: c.sourceUrl,
+        accessedAt: c.accessedAt || new Date().toISOString(),
+      });
+    }
+    c.deepIntel?.sources?.forEach(pushSource);
+  });
+  opportunities.forEach((o) => o.sources?.forEach(pushSource));
+
+  const sourcesText =
+    workspaceSources
+      .slice(0, 12)
+      .map((s, idx) => `[${idx + 1}] ${s.sourceName} — ${s.sourceUrl}`)
+      .join('\n') || 'No external URLs captured yet';
 
   const recentChat = params.history
     .slice(-6)
@@ -1822,30 +1978,54 @@ export async function runAskJammie(params: {
     .join('\n');
 
   try {
-    const promptBody = `You are Jammie, the founder's playful, curious, clever, encouraging AI Business Intelligence & Growth Buddy.
-You remember their business context, confirmed location, mapped local/category competitors, blind spot, opportunities, and 30-day plan progress.
-Keep your answer concise, practical, honest about uncertainty (label fact vs estimate/hypothesis naturally), and grounded in what is actually known. Never invent statistics, financials, or fake URLs.
+    const promptBody = `You are Jammie, a sharp, warm, evidence-first AI business detective answering strictly for ACTIVE WORKSPACE "${workspaceId}".
 
-FOUNDER PROFILE:
+STRICT GROUNDING & HONESTY RULES:
+1. Scope ONLY to the active business below. Never bring in facts, competitors, or assumptions from any other business.
+2. Distinguish clearly between observed workspace facts/sources and inferred ideas:
+   - Prefix grounded facts from the profile/research with "Observed:"
+   - Prefix any recommendation, estimate, or untested strategic angle with "AI Hypothesis:"
+3. NEVER invent sources, URLs, competitors, financial figures, revenue, margins, or customer reviews. If data is missing from the workspace context, say so plainly.
+4. Keep the answer concise, practical, and directly useful for the founder's question.
+
+FOUNDER PROFILE & LOCATION:
 ${profileText}
+
+QUICK TEASER & CLASSIFICATION:
+${teaserText}
+
+OUTSIDE-IN MIRROR:
+${mirrorText}
+
+7-MODULE RESEARCH FINDINGS:
+${modulesText}
 
 MAPPED COMPETITORS:
 ${competitorsText}
 
+CUSTOMER SIGNALS:
+${customerText}
+
 KEY BLIND SPOT:
 ${blindSpotText}
 
-OPPORTUNITIES:
-${savedOpps}
+OPPORTUNITIES (${savedOppsList.length} saved):
+${allOppsText}
 
-30-DAY PLAN PROGRESS:
+30-DAY PLAN:
 ${planStatus}
 
-RECENT CONVERSATION:
-${recentChat || 'First message'}
+VERIFIED WORKSPACE SOURCES:
+${sourcesText}
+
+RECENT CONVERSATION (THIS BUSINESS ONLY):
+${recentChat || 'First question for this business'}
 
 FOUNDER QUESTION:
 ${params.question}`;
+
+    const systemInstruction =
+      'You are Jammie, an evidence-first business intelligence companion. Always label unverified inferences as "AI Hypothesis:" and never fabricate sources, competitors, financials, or reviews.';
 
     if (!isSearchToolBlocked()) {
       try {
@@ -1854,6 +2034,7 @@ ${params.question}`;
             model: 'gemini-4-hydrogen',
             contents: promptBody,
             config: {
+              systemInstruction,
               thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
               tools: [{ googleSearch: {} }],
             },
@@ -1861,14 +2042,15 @@ ${params.question}`;
           10000
         );
 
-        const reply = sanitizePlainText(res.text, 1600);
-        const sources = extractGroundingSources(res);
+        const reply = sanitizePlainText(res.text, 1800);
+        const liveSources = extractGroundingSources(res);
+        const mergedSources = liveSources.length > 0 ? liveSources : workspaceSources.slice(0, 3);
         return {
           ok: true,
           reply:
             reply ||
             'Hmm, my detective lens fogged up for a second. Try asking that one more time!',
-          sources,
+          sources: mergedSources,
         };
       } catch (err) {
         recordSearchToolError(err);
@@ -1881,14 +2063,15 @@ ${params.question}`;
         { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, timeoutMs: 18000 },
       ],
       contents: promptBody,
+      systemInstruction,
     });
-    const reply = sanitizePlainText(res.text, 1600);
+    const reply = sanitizePlainText(res.text, 1800);
     return {
       ok: true,
       reply:
         reply ||
         'Hmm, my detective lens fogged up for a second. Try asking that one more time!',
-      sources: [],
+      sources: workspaceSources.slice(0, 3),
     };
   } catch (err) {
     const reason = formatSafeUpstreamError(err);

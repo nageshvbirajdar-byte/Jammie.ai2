@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MessageCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AskJammieDrawer } from './components/AskJammieDrawer.tsx';
 import { JammieWordmark } from './components/BrandMark.tsx';
-import { CustomCursor } from './components/CustomCursor.tsx';
 import { HookLandingScreen } from './components/HookLandingScreen.tsx';
 import { HybridRevealScreen } from './components/HybridRevealScreen.tsx';
 import { InvestigationScreen } from './components/InvestigationScreen.tsx';
@@ -13,7 +14,15 @@ import {
   captureShareIdFromUrl,
   trackEvent,
 } from './lib/analytics.ts';
+import {
+  BACKGROUND_RESEARCH_NOTICE,
+  buildEmergencyLocalDraftJob,
+  fetchValidatedApiJson,
+  isResearchJobPayload,
+  LIVE_RESEARCH_FALLBACK_NOTICE,
+} from './lib/researchClient.ts';
 import { JAMMIE_SITE_URL } from './lib/share.ts';
+import { soundFx } from './lib/soundFx.ts';
 import type {
   AskJammieMessage,
   BusinessRealityCard,
@@ -92,7 +101,8 @@ export default function App() {
     loadVisitedGates()
   );
   const [onboardingNonce, setOnboardingNonce] = useState(0);
-  const [initialAskPrompt, setInitialAskPrompt] = useState<string | null>(null);
+  const [askDrawerOpen, setAskDrawerOpen] = useState(false);
+  const [askPrefillPrompt, setAskPrefillPrompt] = useState<string | null>(null);
   const [openCardStudio, setOpenCardStudio] = useState(false);
 
   const [referralCode, setReferralCode] = useState<string | null>(null);
@@ -107,17 +117,18 @@ export default function App() {
   const [draftProfile, setDraftProfile] = useState<FounderProfile | null>(null);
   const [activeJob, setActiveJob] = useState<ResearchJobState | null>(null);
   const [isStarting, setIsStarting] = useState(false);
-  const [isRetrying, setIsRetrying] = useState(false);
-  const [investigationError, setInvestigationError] = useState<string | null>(
-    null
-  );
   const [spillReplayKey, setSpillReplayKey] = useState(0);
 
   const pollTimerRef = useRef<number | null>(null);
   const researchSessionIdRef = useRef<number>(0);
   const researchAbortRef = useRef<AbortController | null>(null);
+  const isStartingRef = useRef(false);
+  const hasMountedScreenRef = useRef(false);
+  const workspaceRef = useRef<WorkspaceState | null>(workspace);
+  workspaceRef.current = workspace;
 
   const persistWorkspace = useCallback((next: WorkspaceState | null) => {
+    workspaceRef.current = next;
     setWorkspace(next);
     if (typeof window !== 'undefined') {
       try {
@@ -168,6 +179,14 @@ export default function App() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [screen, revealGate]);
+
+  useEffect(() => {
+    if (!hasMountedScreenRef.current) {
+      hasMountedScreenRef.current = true;
+      return;
+    }
+    soundFx.playScreenSwitch();
+  }, [screen]);
 
   const cancelActiveResearch = useCallback(() => {
     researchSessionIdRef.current += 1;
@@ -227,61 +246,175 @@ export default function App() {
   }, []);
 
   const commitJobToWorkspace = useCallback(
-    (profile: FounderProfile, job: ResearchJobState) => {
-      const isDifferentJob = workspace?.lastJobId !== job.jobId;
+    (
+      profile: FounderProfile,
+      job: ResearchJobState,
+      options?: { notice?: string | null; overrideLastJobId?: string }
+    ) => {
+      const currentWs = workspaceRef.current;
+      const effectiveJobId = options?.overrideLastJobId ?? job.jobId;
+      const isDifferentJob = currentWs?.lastJobId !== effectiveJobId;
+
       if (isDifferentJob) {
         updateRevealGate('overview');
         resetVisitedGates();
         setSpillReplayKey((k) => k + 1);
+        setAskDrawerOpen(false);
+        setAskPrefillPrompt(null);
       }
+
+      const nextNotice =
+        options?.notice !== undefined
+          ? options.notice
+          : job.isFounderDraftMode
+            ? LIVE_RESEARCH_FALLBACK_NOTICE
+            : null;
+
       const nextWorkspace: WorkspaceState = {
         workspaceId:
-          isDifferentJob || !workspace?.workspaceId
+          isDifferentJob || !currentWs?.workspaceId
             ? `ws_${Date.now().toString(36)}`
-            : workspace.workspaceId,
-        founderName: isDifferentJob ? undefined : workspace?.founderName,
+            : currentWs.workspaceId,
+        founderName: isDifferentJob ? undefined : currentWs?.founderName,
         profile,
         teaser: job.teaser,
         modules: job.modules,
         reveals: job.reveals,
-        lastJobId: job.jobId,
+        lastJobId: effectiveJobId,
         isFounderDraftMode: Boolean(job.isFounderDraftMode),
+        researchNotice: nextNotice,
         savedRealityCard: isDifferentJob
           ? null
-          : (workspace?.savedRealityCard ?? null),
-        chatHistory: isDifferentJob ? [] : (workspace?.chatHistory ?? []),
+          : (currentWs?.savedRealityCard ?? null),
+        chatHistory: isDifferentJob ? [] : (currentWs?.chatHistory ?? []),
         updatedAt: new Date().toISOString(),
       };
       persistWorkspace(nextWorkspace);
     },
-    [persistWorkspace, resetVisitedGates, updateRevealGate, workspace]
+    [persistWorkspace, resetVisitedGates, updateRevealGate]
+  );
+
+  const fetchFounderFallbackJob = useCallback(
+    async (
+      profile: FounderProfile,
+      signal?: AbortSignal,
+      existingTeaser?: ResearchJobState['teaser']
+    ): Promise<ResearchJobState> => {
+      try {
+        const draftRes = await fetchValidatedApiJson('/api/research/founder-draft', {
+          method: 'POST',
+          body: { profile },
+          callerSignal: signal,
+          timeoutMs: 12000,
+          maxRetries: 1,
+          validate: isResearchJobPayload,
+        });
+        if (draftRes.ok && draftRes.data.job.reveals) {
+          return draftRes.data.job;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw err;
+        }
+      }
+      return buildEmergencyLocalDraftJob(profile, existingTeaser);
+    },
+    []
+  );
+
+  const activateNonBlockingFallback = useCallback(
+    async (
+      profile: FounderProfile,
+      sessionId: number,
+      signal?: AbortSignal,
+      options?: {
+        notice?: string | null;
+        overrideLastJobId?: string;
+        existingTeaser?: ResearchJobState['teaser'];
+      }
+    ) => {
+      try {
+        const fallbackJob = await fetchFounderFallbackJob(
+          profile,
+          signal,
+          options?.existingTeaser
+        );
+        if (researchSessionIdRef.current !== sessionId) return;
+        setActiveJob((prev) =>
+          prev && options?.overrideLastJobId ? prev : fallbackJob
+        );
+        commitJobToWorkspace(profile, fallbackJob, {
+          notice: options?.notice ?? LIVE_RESEARCH_FALLBACK_NOTICE,
+          overrideLastJobId: options?.overrideLastJobId,
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (researchSessionIdRef.current !== sessionId) return;
+        const emergency = buildEmergencyLocalDraftJob(profile, options?.existingTeaser);
+        setActiveJob(emergency);
+        commitJobToWorkspace(profile, emergency, {
+          notice: options?.notice ?? LIVE_RESEARCH_FALLBACK_NOTICE,
+          overrideLastJobId: options?.overrideLastJobId,
+        });
+      }
+    },
+    [commitJobToWorkspace, fetchFounderFallbackJob]
   );
 
   const pollJobStatus = useCallback(
-    (jobId: string, profile: FounderProfile, sessionId: number) => {
+    (
+      jobId: string,
+      profile: FounderProfile,
+      sessionId: number,
+      existingTeaser?: ResearchJobState['teaser']
+    ) => {
       if (pollTimerRef.current) {
         window.clearTimeout(pollTimerRef.current);
       }
 
+      let pollCount = 0;
+      const MAX_POLLS = 28;
+
       const tick = async () => {
         if (researchSessionIdRef.current !== sessionId) return;
+        pollCount += 1;
         try {
           const controller = new AbortController();
           researchAbortRef.current = controller;
-          const res = await fetch(`/api/research/${encodeURIComponent(jobId)}`, {
-            signal: controller.signal,
-          });
-          if (researchSessionIdRef.current !== sessionId) return;
-          if (!res.ok) return;
-          const data = (await res.json()) as { job: ResearchJobState };
-          if (researchSessionIdRef.current !== sessionId) return;
-          setActiveJob(data.job);
+          const res = await fetchValidatedApiJson(
+            `/api/research/${encodeURIComponent(jobId)}`,
+            {
+              method: 'GET',
+              callerSignal: controller.signal,
+              timeoutMs: 10000,
+              maxRetries: 1,
+              validate: isResearchJobPayload,
+            }
+          );
 
-          if (data.job.reveals) {
-            commitJobToWorkspace(profile, data.job);
+          if (researchSessionIdRef.current !== sessionId) return;
+
+          if (!res.ok) {
+            if (pollCount >= MAX_POLLS || res.status === 404 || res.status === 400) {
+              await activateNonBlockingFallback(profile, sessionId, controller.signal, {
+                notice: LIVE_RESEARCH_FALLBACK_NOTICE,
+                overrideLastJobId: jobId,
+                existingTeaser,
+              });
+              return;
+            }
+            pollTimerRef.current = window.setTimeout(tick, 1800);
+            return;
+          }
+
+          const nextJob = res.data.job;
+          setActiveJob(nextJob);
+
+          if (nextJob.reveals) {
+            commitJobToWorkspace(profile, nextJob, { notice: null });
             trackEvent('deep_research_completed', {
               stage: profile.stage,
-              deepStatus: data.job.deepStatus,
+              deepStatus: nextJob.deepStatus,
             });
             if (referralCode === 'share') {
               trackEvent('referral_reveal_completed', {
@@ -291,10 +424,12 @@ export default function App() {
             return;
           }
 
-          if (data.job.deepStatus === 'failed') {
-            setInvestigationError(
-              data.job.errorMessage || 'Deep intelligence modules failed.'
-            );
+          if (nextJob.deepStatus === 'failed' || pollCount >= MAX_POLLS) {
+            await activateNonBlockingFallback(profile, sessionId, controller.signal, {
+              notice: LIVE_RESEARCH_FALLBACK_NOTICE,
+              overrideLastJobId: jobId,
+              existingTeaser: nextJob.teaser ?? existingTeaser,
+            });
             return;
           }
 
@@ -302,168 +437,150 @@ export default function App() {
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') return;
           if (researchSessionIdRef.current !== sessionId) return;
+          if (pollCount >= MAX_POLLS) {
+            await activateNonBlockingFallback(profile, sessionId, undefined, {
+              notice: LIVE_RESEARCH_FALLBACK_NOTICE,
+              overrideLastJobId: jobId,
+              existingTeaser,
+            });
+            return;
+          }
           pollTimerRef.current = window.setTimeout(tick, 2000);
         }
       };
 
       pollTimerRef.current = window.setTimeout(tick, 1000);
     },
-    [commitJobToWorkspace, referralCode]
+    [activateNonBlockingFallback, commitJobToWorkspace, referralCode]
   );
 
   const handleStartInvestigation = async (
     profile: FounderProfile,
     forceFresh = false
   ) => {
+    if (isStartingRef.current) return;
+    isStartingRef.current = true;
+
     cancelActiveResearch();
     const sessionId = researchSessionIdRef.current;
     const controller = new AbortController();
     researchAbortRef.current = controller;
 
+    const currentWs = workspaceRef.current;
     const isDifferentCompany =
-      !workspace ||
-      workspace.profile.businessName !== profile.businessName ||
-      workspace.profile.websiteUrl !== profile.websiteUrl ||
-      workspace.profile.businessDescription !== profile.businessDescription;
+      !currentWs ||
+      currentWs.profile.businessName !== profile.businessName ||
+      currentWs.profile.websiteUrl !== profile.websiteUrl ||
+      currentWs.profile.businessDescription !== profile.businessDescription;
 
     if (isDifferentCompany || forceFresh) {
       persistWorkspace(null);
       updateRevealGate('overview');
       resetVisitedGates();
-      setInitialAskPrompt(null);
+      setAskDrawerOpen(false);
+      setAskPrefillPrompt(null);
       setOpenCardStudio(false);
     }
 
     setDraftProfile(profile);
     setActiveJob(null);
-    setInvestigationError(null);
     setIsStarting(true);
     setScreen('investigation');
 
     try {
-      const res = await fetch('/api/research/start', {
+      const startRes = await fetchValidatedApiJson('/api/research/start', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile, forceFresh }),
-        signal: controller.signal,
+        body: { profile, forceFresh },
+        callerSignal: controller.signal,
+        timeoutMs: 18000,
+        maxRetries: 1,
+        validate: isResearchJobPayload,
       });
+
       if (researchSessionIdRef.current !== sessionId) return;
-      const rawText = await res.text();
-      if (researchSessionIdRef.current !== sessionId) return;
-      let data: {
-        jobId?: string;
-        job?: ResearchJobState;
-        message?: string;
-      } = {};
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        setInvestigationError(
-          `Research server returned an unexpected response (${res.status}). Please retry.`
+
+      if (
+        !startRes.ok ||
+        startRes.data.job.quickStatus === 'failed'
+      ) {
+        await activateNonBlockingFallback(
+          profile,
+          sessionId,
+          controller.signal,
+          { notice: LIVE_RESEARCH_FALLBACK_NOTICE }
         );
         return;
       }
 
-      if (data.job) {
-        setActiveJob(data.job);
-      }
-
-      if (!res.ok || !data.job || data.job.quickStatus === 'failed') {
-        setInvestigationError(
-          data.message ||
-            data.job?.errorMessage ||
-            'Live web research is currently unavailable.'
-        );
-        return;
-      }
+      const startedJob = startRes.data.job;
+      setActiveJob(startedJob);
 
       trackEvent('quick_discovery_completed', {
         stage: profile.stage,
-        hasTeaser: Boolean(data.job.teaser),
+        hasTeaser: Boolean(startedJob.teaser),
       });
 
-      if (data.job.reveals) {
-        commitJobToWorkspace(profile, data.job);
+      if (startedJob.reveals) {
+        commitJobToWorkspace(profile, startedJob, { notice: null });
       } else {
-        pollJobStatus(data.job.jobId, profile, sessionId);
+        pollJobStatus(
+          startedJob.jobId,
+          profile,
+          sessionId,
+          startedJob.teaser
+        );
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (researchSessionIdRef.current !== sessionId) return;
-      setInvestigationError(
-        'Could not connect to Jammie research server. Check connection and retry.'
+      await activateNonBlockingFallback(
+        profile,
+        sessionId,
+        controller.signal,
+        { notice: LIVE_RESEARCH_FALLBACK_NOTICE }
       );
     } finally {
       if (researchSessionIdRef.current === sessionId) {
         setIsStarting(false);
       }
+      isStartingRef.current = false;
     }
   };
 
-  const handleRetryInvestigation = async () => {
-    if (!draftProfile) return;
-    if (!activeJob?.jobId) {
-      await handleStartInvestigation(draftProfile, true);
+  const handleOpenRevealFromLenses = async () => {
+    const profile = draftProfile ?? workspaceRef.current?.profile;
+    if (workspaceRef.current?.reveals) {
+      setScreen('reveal');
+      return;
+    }
+    if (!profile) {
+      setScreen('onboarding');
       return;
     }
 
     const sessionId = researchSessionIdRef.current;
-    setIsRetrying(true);
-    setInvestigationError(null);
-    try {
-      const res = await fetch(
-        `/api/research/${encodeURIComponent(activeJob.jobId)}/retry`,
-        { method: 'POST', signal: researchAbortRef.current?.signal }
-      );
-      if (researchSessionIdRef.current !== sessionId) return;
-      const data = (await res.json()) as {
-        job?: ResearchJobState;
-        message?: string;
-      };
-      if (researchSessionIdRef.current !== sessionId) return;
-      if (data.job) setActiveJob(data.job);
-      if (!res.ok) {
-        setInvestigationError(
-          data.message || 'Retry did not succeed yet.'
-        );
-      } else if (data.job) {
-        pollJobStatus(data.job.jobId, draftProfile, sessionId);
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (researchSessionIdRef.current !== sessionId) return;
-      setInvestigationError('Network error during retry.');
-    } finally {
-      if (researchSessionIdRef.current === sessionId) {
-        setIsRetrying(false);
-      }
-    }
-  };
+    const liveJobId = activeJob?.jobId;
+    const isLiveStillPolling = Boolean(
+      liveJobId &&
+        activeJob?.quickStatus === 'completed' &&
+        activeJob?.deepStatus !== 'failed'
+    );
 
-  const handleUseFounderDraft = async () => {
-    const profile = draftProfile ?? workspace?.profile;
-    if (!profile) return;
-    const sessionId = researchSessionIdRef.current;
-    setIsRetrying(true);
-    try {
-      const res = await fetch('/api/research/founder-draft', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile }),
-        signal: researchAbortRef.current?.signal,
-      });
-      if (researchSessionIdRef.current !== sessionId) return;
-      const data = (await res.json()) as { job?: ResearchJobState };
-      if (researchSessionIdRef.current !== sessionId) return;
-      if (res.ok && data.job) {
-        setActiveJob(data.job);
-        commitJobToWorkspace(profile, data.job);
-        setScreen('reveal');
+    await activateNonBlockingFallback(
+      profile,
+      sessionId,
+      researchAbortRef.current?.signal,
+      {
+        notice: isLiveStillPolling
+          ? BACKGROUND_RESEARCH_NOTICE
+          : LIVE_RESEARCH_FALLBACK_NOTICE,
+        overrideLastJobId: isLiveStillPolling ? liveJobId : undefined,
+        existingTeaser: activeJob?.teaser,
       }
-    } finally {
-      if (researchSessionIdRef.current === sessionId) {
-        setIsRetrying(false);
-      }
+    );
+
+    if (researchSessionIdRef.current === sessionId) {
+      setScreen('reveal');
     }
   };
 
@@ -560,18 +677,27 @@ export default function App() {
     });
   };
 
+  const handleOpenAskDrawer = useCallback((prefill?: string) => {
+    setAskPrefillPrompt(prefill ?? null);
+    setAskDrawerOpen(true);
+    soundFx.playPop();
+  }, []);
+
   const handleNavigate = (dest: NavDestination) => {
     if (dest === 'hook') {
       setScreen('hook');
     } else if (dest === 'reveal') {
       setScreen(workspace?.reveals ? 'reveal' : 'onboarding');
     } else if (dest === 'hq') {
+      setOpenCardStudio(false);
       setHqTab('business');
       setScreen('hq');
     } else if (dest === 'opportunities') {
+      setOpenCardStudio(false);
       setHqTab('opportunities');
       setScreen('hq');
     } else if (dest === 'plan') {
+      setOpenCardStudio(false);
       setHqTab('plan');
       setScreen('hq');
     }
@@ -587,6 +713,8 @@ export default function App() {
     persistWorkspace(null);
     updateRevealGate('overview');
     resetVisitedGates();
+    setAskDrawerOpen(false);
+    setAskPrefillPrompt(null);
     setActiveJob(null);
     setDraftProfile(null);
     setScreen('hook');
@@ -605,20 +733,34 @@ export default function App() {
 
   const startFreshOnboarding = () => {
     cancelActiveResearch();
+    isStartingRef.current = false;
+    setIsStarting(false);
+    setAskDrawerOpen(false);
+    setAskPrefillPrompt(null);
     setDraftProfile(null);
     setActiveJob(null);
-    setInvestigationError(null);
     setOnboardingNonce((n) => n + 1);
     setScreen('onboarding');
   };
 
+  const showFloatingAskTrigger =
+    Boolean(workspace?.reveals) &&
+    ((screen === 'reveal' && revealGate !== 'overview') || screen === 'hq');
+
   return (
     <div className="min-h-screen flex flex-col bg-[#1E1412] text-[#FFF4E2]">
-      <CustomCursor />
       <TopBar
+        screen={screen}
         hasWorkspace={Boolean(workspace?.reveals)}
         activeDestination={activeNavDestination}
+        revealGate={revealGate}
+        visitedGates={visitedGates}
         onNavigate={handleNavigate}
+        onOpenCard={() => {
+          setOpenCardStudio(true);
+          setHqTab('business');
+          setScreen('hq');
+        }}
         onStartNewReveal={startFreshOnboarding}
       />
 
@@ -633,13 +775,9 @@ export default function App() {
               transition={{ duration: 0.22 }}
             >
               <HookLandingScreen
-                existingWorkspace={workspace}
                 sharedCard={sharedCard}
                 sharedCardStatus={sharedCardStatus}
                 onStartReveal={startFreshOnboarding}
-                onResumeWorkspace={() => {
-                  setScreen(workspace?.reveals ? 'reveal' : 'onboarding');
-                }}
               />
             </motion.div>
           )}
@@ -671,12 +809,9 @@ export default function App() {
               transition={{ duration: 0.24 }}
             >
               <InvestigationScreen
+                profile={draftProfile ?? workspace?.profile ?? null}
                 job={activeJob}
-                errorMessage={investigationError}
-                isRetrying={isRetrying}
-                onRetry={() => void handleRetryInvestigation()}
-                onUseFounderDraft={() => void handleUseFounderDraft()}
-                onOpenReveal={() => setScreen('reveal')}
+                onOpenReveal={() => void handleOpenRevealFromLenses()}
                 onBackToIntake={() => setScreen('onboarding')}
               />
             </motion.div>
@@ -696,6 +831,8 @@ export default function App() {
                 modules={workspace.modules}
                 reveals={workspace.reveals}
                 isFounderDraftMode={workspace.isFounderDraftMode}
+                researchNotice={workspace.researchNotice}
+                isRetryingResearch={isStarting}
                 gate={revealGate}
                 visitedGates={visitedGates}
                 spillReplayKey={spillReplayKey}
@@ -705,20 +842,19 @@ export default function App() {
                 onReprioritizeOpportunity={handleReprioritizeOpportunity}
                 onUpdateTaskStatus={handleUpdateTaskStatus}
                 onEnrichCompetitor={handleEnrichCompetitor}
-                onAskJammieAboutCompetitor={(comp: CompetitorItem) => {
-                  setInitialAskPrompt(
+                onAskJammieAboutCompetitor={(comp: CompetitorItem) =>
+                  handleOpenAskDrawer(
                     `Compare me directly against ${comp.name} and give me one low-cost experiment to win customers they overlook.`
-                  );
-                  setHqTab('ask');
-                  setScreen('hq');
-                }}
-                onExploreOpportunity={(opp) => {
-                  setInitialAskPrompt(
+                  )
+                }
+                onExploreOpportunity={(opp) =>
+                  handleOpenAskDrawer(
                     `Let's dig deeper into "${opp.title}". What risks should I check before running "${opp.suggestedExperiment}"?`
-                  );
-                  setHqTab('ask');
-                  setScreen('hq');
-                }}
+                  )
+                }
+                onRetryLiveResearch={() =>
+                  void handleStartInvestigation(workspace.profile, true)
+                }
                 onOpenPlan={() => {
                   setOpenCardStudio(false);
                   setHqTab('plan');
@@ -750,10 +886,8 @@ export default function App() {
                 workspace={workspace}
                 activeTab={hqTab}
                 revealGate={revealGate}
-                initialAskPrompt={initialAskPrompt}
                 initialShowCard={openCardStudio}
                 onChangeTab={(tab) => {
-                  setInitialAskPrompt(null);
                   setOpenCardStudio(false);
                   setHqTab(tab);
                 }}
@@ -768,13 +902,7 @@ export default function App() {
                     updatedAt: new Date().toISOString(),
                   });
                 }}
-                onAppendChatMessages={(messages: AskJammieMessage[]) => {
-                  persistWorkspace({
-                    ...workspace,
-                    chatHistory: [...workspace.chatHistory, ...messages].slice(-24),
-                    updatedAt: new Date().toISOString(),
-                  });
-                }}
+                onOpenAskDrawer={handleOpenAskDrawer}
                 onRerunResearch={() =>
                   void handleStartInvestigation(workspace.profile, true)
                 }
@@ -785,6 +913,40 @@ export default function App() {
           )}
         </AnimatePresence>
       </main>
+
+      {/* Compact Contextual Ask Jammie Trigger (only inside active spill gates or HQ) */}
+      {showFloatingAskTrigger && !askDrawerOpen && (
+        <button
+          type="button"
+          onMouseEnter={() => soundFx.playHover()}
+          onClick={() => handleOpenAskDrawer()}
+          className="fixed bottom-5 right-5 z-40 jammie-btn-secondary px-4 py-2.5 rounded-full text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
+          aria-label="Open Ask Jammie drawer"
+        >
+          <MessageCircle className="w-4 h-4 text-[#D7192F]" aria-hidden="true" />
+          <span>Ask Jammie</span>
+        </button>
+      )}
+
+      {/* Compact Contextual Ask Jammie Slide-Over Drawer */}
+      {workspace?.reveals && (
+        <AskJammieDrawer
+          key={workspace.workspaceId}
+          open={askDrawerOpen}
+          workspace={workspace}
+          prefillPrompt={askPrefillPrompt}
+          onClose={() => setAskDrawerOpen(false)}
+          onAppendChatMessages={(messages: AskJammieMessage[]) => {
+            const latest = workspaceRef.current;
+            if (!latest || latest.workspaceId !== workspace.workspaceId) return;
+            persistWorkspace({
+              ...latest,
+              chatHistory: [...latest.chatHistory, ...messages].slice(-24),
+              updatedAt: new Date().toISOString(),
+            });
+          }}
+        />
+      )}
 
       <footer className="border-t border-[#3F2D28] bg-[#160D0C] py-6 px-4 sm:px-6 text-xs text-[#BBA99C]">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">

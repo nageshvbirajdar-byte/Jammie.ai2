@@ -10,6 +10,11 @@ export type ToasterDetectiveState =
   | 'encouraging';
 
 export type EvidenceTag = 'fact' | 'estimate' | 'hypothesis';
+export type EvidenceOrigin =
+  | 'founder_input'
+  | 'website_signal'
+  | 'live_research'
+  | 'ai_hypothesis';
 export type ConfidenceLevel = 'high' | 'medium' | 'low';
 
 export type OperationModel =
@@ -83,6 +88,7 @@ export interface FounderProfile {
   targetCustomer: string;
   geography: string;
   primaryGoal: string;
+  selectedGoals?: string[];
   websiteUrl?: string;
   businessName?: string;
   industry?: string;
@@ -348,6 +354,7 @@ export interface WorkspaceState {
   reveals: RevealData | null;
   lastJobId: string | null;
   isFounderDraftMode: boolean;
+  researchNotice?: string | null;
   savedRealityCard: BusinessRealityCard | null;
   chatHistory: AskJammieMessage[];
   updatedAt: string;

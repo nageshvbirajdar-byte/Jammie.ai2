@@ -19,6 +19,10 @@ export interface ToasterRigHandles {
   smileMesh: THREE.Mesh;
   shockMouthMesh: THREE.Mesh;
   flatMouthMesh: THREE.Mesh;
+  guideStampsGroup: THREE.Group;
+  guidePinGroup: THREE.Group;
+  guideNotebookGroup: THREE.Group;
+  guideJarGroup: THREE.Group;
   particles: THREE.InstancedMesh;
   plaques: Array<{
     group: THREE.Group;
@@ -721,6 +725,92 @@ export function buildToasterRig(
     };
   });
 
+  // 12. Onboarding Step-Guide Props (stamps, map pin, open notebook, jam jar)
+  const guideStampsGroup = new THREE.Group();
+  guideStampsGroup.position.set(-1.38, 1.48, 0.56);
+  const stampBaseGeo = track(new THREE.BoxGeometry(0.42, 0.42, 0.07));
+  const stampSealGeo = track(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 18));
+  stampSealGeo.rotateX(Math.PI / 2);
+  const stampConfigs = [
+    { x: -0.2, y: -0.06, z: -0.08, rotZ: 0.28, mat: butterMat },
+    { x: 0, y: 0.06, z: 0, rotZ: 0.02, mat: berryJamMat },
+    { x: 0.2, y: -0.04, z: 0.08, rotZ: -0.26, mat: brassMat },
+  ];
+  stampConfigs.forEach((cfg) => {
+    const token = new THREE.Group();
+    token.position.set(cfg.x, cfg.y, cfg.z);
+    token.rotation.z = cfg.rotZ;
+    const base = new THREE.Mesh(stampBaseGeo, creamSideMat);
+    const seal = new THREE.Mesh(stampSealGeo, cfg.mat);
+    seal.position.z = 0.045;
+    token.add(base, seal);
+    guideStampsGroup.add(token);
+  });
+  guideStampsGroup.visible = false;
+  bodyGroup.add(guideStampsGroup);
+
+  const guidePinGroup = new THREE.Group();
+  guidePinGroup.position.set(-1.36, 1.54, 0.62);
+  const pinHeadGeo = track(new THREE.SphereGeometry(0.24, 22, 18));
+  const pinTipGeo = track(new THREE.ConeGeometry(0.18, 0.34, 20));
+  pinTipGeo.rotateX(Math.PI);
+  const pinDotGeo = track(new THREE.SphereGeometry(0.095, 16, 12));
+  const pinRingGeo = track(new THREE.TorusGeometry(0.24, 0.026, 10, 26));
+  pinRingGeo.rotateX(Math.PI / 2);
+  const pinHead = new THREE.Mesh(pinHeadGeo, berryJamMat);
+  pinHead.position.y = 0.12;
+  const pinTip = new THREE.Mesh(pinTipGeo, berryJamMat);
+  pinTip.position.y = -0.11;
+  const pinDot = new THREE.Mesh(pinDotGeo, creamSideMat);
+  pinDot.position.set(0, 0.12, 0.18);
+  const pinRing = new THREE.Mesh(pinRingGeo, brassMat);
+  pinRing.position.y = -0.32;
+  guidePinGroup.add(pinHead, pinTip, pinDot, pinRing);
+  guidePinGroup.visible = false;
+  bodyGroup.add(guidePinGroup);
+
+  const guideNotebookGroup = new THREE.Group();
+  guideNotebookGroup.position.set(-1.36, 1.46, 0.64);
+  guideNotebookGroup.rotation.set(0.25, 0.25, 0.06);
+  const nbCoverGeo = track(new THREE.BoxGeometry(0.38, 0.48, 0.05));
+  const nbPageGeo = track(new THREE.BoxGeometry(0.34, 0.44, 0.04));
+  const nbRibbonGeo = track(new THREE.BoxGeometry(0.05, 0.56, 0.02));
+  const leftCover = new THREE.Mesh(nbCoverGeo, darkInkMat);
+  leftCover.position.set(-0.18, 0, -0.02);
+  leftCover.rotation.y = 0.34;
+  const rightCover = new THREE.Mesh(nbCoverGeo, darkInkMat);
+  rightCover.position.set(0.18, 0, -0.02);
+  rightCover.rotation.y = -0.34;
+  const leftPage = new THREE.Mesh(nbPageGeo, creamSideMat);
+  leftPage.position.set(-0.17, 0, 0.02);
+  leftPage.rotation.y = 0.34;
+  const rightPage = new THREE.Mesh(nbPageGeo, creamSideMat);
+  rightPage.position.set(0.17, 0, 0.02);
+  rightPage.rotation.y = -0.34;
+  const nbRibbon = new THREE.Mesh(nbRibbonGeo, berryJamMat);
+  nbRibbon.position.set(0.08, -0.04, 0.05);
+  nbRibbon.rotation.z = -0.08;
+  guideNotebookGroup.add(leftCover, rightCover, leftPage, rightPage, nbRibbon);
+  guideNotebookGroup.visible = false;
+  bodyGroup.add(guideNotebookGroup);
+
+  const guideJarGroup = new THREE.Group();
+  guideJarGroup.position.set(-1.38, 1.48, 0.64);
+  const jarGlassGeo = track(new THREE.CylinderGeometry(0.24, 0.25, 0.48, 22));
+  const jarJamGeo = track(new THREE.CylinderGeometry(0.21, 0.22, 0.36, 20));
+  const jarLabelGeo = track(new THREE.CylinderGeometry(0.254, 0.254, 0.2, 22, 1, true, -0.9, 1.8));
+  const jarLidGeo = track(new THREE.CylinderGeometry(0.2, 0.21, 0.1, 22));
+  const jarGlass = new THREE.Mesh(jarGlassGeo, lensGlassMat);
+  const jarJam = new THREE.Mesh(jarJamGeo, berryJamMat);
+  jarJam.position.y = -0.04;
+  const jarLabel = new THREE.Mesh(jarLabelGeo, creamSideMat);
+  jarLabel.position.y = -0.02;
+  const jarLid = new THREE.Mesh(jarLidGeo, creamSideMat);
+  jarLid.position.y = 0.27;
+  guideJarGroup.add(jarGlass, jarJam, jarLabel, jarLid);
+  guideJarGroup.visible = false;
+  bodyGroup.add(guideJarGroup);
+
   return {
     root,
     bodyGroup,
@@ -740,6 +830,10 @@ export function buildToasterRig(
     smileMesh,
     shockMouthMesh,
     flatMouthMesh,
+    guideStampsGroup,
+    guidePinGroup,
+    guideNotebookGroup,
+    guideJarGroup,
     particles,
     plaques,
     disposables,
