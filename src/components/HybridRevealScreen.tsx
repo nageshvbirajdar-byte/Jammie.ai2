@@ -164,6 +164,7 @@ export function HybridRevealScreen({
               onUpdateProfile={onUpdateProfile}
               onGoToNextSpill={() => switchGate(2)}
               onBackToOverview={() => switchGate('overview')}
+              onCrackJar={onOpenCard}
             />
           )}
 
@@ -176,6 +177,7 @@ export function HybridRevealScreen({
               onGoToNextSpill={() => switchGate(3)}
               onGoToPrevSpill={() => switchGate(1)}
               onBackToOverview={() => switchGate('overview')}
+              onCrackJar={onOpenCard}
             />
           )}
 
@@ -192,6 +194,7 @@ export function HybridRevealScreen({
               onGoToNextSpill={() => switchGate(4)}
               onGoToPrevSpill={() => switchGate(2)}
               onBackToOverview={() => switchGate('overview')}
+              onCrackJar={onOpenCard}
             />
           )}
 
@@ -204,6 +207,7 @@ export function HybridRevealScreen({
               onGoToNextSpill={() => switchGate(5)}
               onGoToPrevSpill={() => switchGate(3)}
               onBackToOverview={() => switchGate('overview')}
+              onCrackJar={onOpenCard}
             />
           )}
 

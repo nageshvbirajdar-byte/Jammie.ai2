@@ -10,7 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { FounderProfile, MirrorReveal } from '../../types/jammie.ts';
-import { EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
+import { CrackJarPrompt, EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
 
 interface GateMirrorProps {
   profile: FounderProfile;
@@ -18,6 +18,7 @@ interface GateMirrorProps {
   onUpdateProfile: (next: FounderProfile) => void;
   onGoToNextSpill?: () => void;
   onBackToOverview?: () => void;
+  onCrackJar?: () => void;
 }
 
 type MirrorLens = 'split' | 'intention' | 'reflection';
@@ -28,6 +29,7 @@ export function GateMirror({
   onUpdateProfile,
   onGoToNextSpill,
   onBackToOverview,
+  onCrackJar,
 }: GateMirrorProps) {
   const [lens, setLens] = useState<MirrorLens>('split');
   const [editing, setEditing] = useState(false);
@@ -397,6 +399,8 @@ export function GateMirror({
           </button>
         )}
       </div>
+
+      <CrackJarPrompt onCrackJar={onCrackJar} />
     </div>
   );
 }

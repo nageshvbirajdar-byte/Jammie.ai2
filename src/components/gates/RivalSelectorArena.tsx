@@ -17,7 +17,7 @@ import type {
   FounderProfile,
 } from '../../types/jammie.ts';
 import { CompetitorIntelPanel } from '../CompetitorIntelPanel.tsx';
-import { EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
+import { CrackJarPrompt, EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
 
 interface RivalSelectorArenaProps {
   profile: FounderProfile;
@@ -28,6 +28,7 @@ interface RivalSelectorArenaProps {
   onGoToNextSpill?: () => void;
   onGoToPrevSpill?: () => void;
   onBackToOverview?: () => void;
+  onCrackJar?: () => void;
 }
 
 type CategoryFilter = 'all' | 'direct' | 'indirect' | 'status_quo';
@@ -42,6 +43,7 @@ export function RivalSelectorArena({
   onGoToNextSpill,
   onGoToPrevSpill,
   onBackToOverview,
+  onCrackJar,
 }: RivalSelectorArenaProps) {
   const normalizedCompetitors = useMemo(
     () =>
@@ -645,6 +647,8 @@ export function RivalSelectorArena({
           )}
         </div>
       </div>
+
+      <CrackJarPrompt onCrackJar={onCrackJar} />
     </div>
   );
 }

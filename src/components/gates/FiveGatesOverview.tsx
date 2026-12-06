@@ -1000,12 +1000,12 @@ export function FiveGatesOverview({
             type="button"
             onMouseEnter={() => soundFx.playHover()}
             onClick={onOpenCard}
-            className="jammie-btn-secondary px-5 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+            className="jammie-btn-secondary px-6 py-3 rounded-full text-xs sm:text-sm font-extrabold uppercase tracking-wider cursor-pointer"
           >
-            VIEW MY REALITY CARD
+            CRACK MY BUSINESS JAR →
           </button>
           <p className="text-xs text-[#D9C9BC]/85">
-            A shareable snapshot of what Jammie sees about your business.
+            Turn your business insight into a shareable Jammie label.
           </p>
         </div>
       </div>

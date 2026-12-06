@@ -13,7 +13,7 @@ import {
   Share2,
   Sparkles,
 } from 'lucide-react';
-import { trackEvent } from '../lib/analytics.ts';
+import { recordPrototypeMetric, trackEvent } from '../lib/analytics.ts';
 import {
   buildInstagramCaption,
   buildLinkedInShareUrl,
@@ -234,41 +234,10 @@ export function BusinessRealityCard({
     }
   };
 
-  // Pre-generate sanitized share URL so WhatsApp & LinkedIn work in one click
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await fetch('/api/share-cards', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ card: previewCard }),
-        });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as {
-          shareCard: { id: string; card: BusinessRealityCardType };
-        };
-        if (!cancelled) {
-          setShareUrl(buildRealityShareUrl(data.shareCard.id));
-        }
-      } catch {
-        // Non-blocking
-      }
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    previewCard.displayLabel,
-    previewCard.hideBusinessName,
-    previewCard.excludeSensitiveFindings,
-    previewCard.featuredDiscoveryTitle,
-    previewCard.featuredDiscoveryText,
-    previewCard.isUnverifiedDraft,
-    previewCard.wittyHeadline,
-    previewCard.cardTheme,
-  ]);
+  const recordStudioShare = (channel: string, shareId?: string) => {
+    const nonce = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    recordPrototypeMetric('shares_started', `hq_${channel}_${nonce}`, shareId);
+  };
 
   const effectiveShareUrl =
     shareUrl ||
@@ -277,6 +246,7 @@ export function BusinessRealityCard({
   const handleCopyLink = async () => {
     const created = await ensureShareCard();
     if (!created) return;
+    recordStudioShare('copy', created.id);
     const url = buildRealityShareUrl(created.id);
     const ok = await copyToClipboard(url);
     if (ok) {
@@ -295,10 +265,41 @@ export function BusinessRealityCard({
     }
   };
 
+  const handleWhatsAppShare = async () => {
+    const created = await ensureShareCard();
+    const url = created ? buildRealityShareUrl(created.id) : effectiveShareUrl;
+    recordStudioShare('whatsapp', created?.id);
+    trackEvent('share_card_created', {
+      channel: 'whatsapp',
+      stage: profile.stage,
+    });
+    window.open(
+      buildWhatsAppShareUrl(created ?? previewCard, url),
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const handleLinkedInShare = async () => {
+    const created = await ensureShareCard();
+    const url = created ? buildRealityShareUrl(created.id) : effectiveShareUrl;
+    recordStudioShare('linkedin', created?.id);
+    trackEvent('share_card_created', {
+      channel: 'linkedin',
+      stage: profile.stage,
+    });
+    window.open(
+      buildLinkedInShareUrl(created ?? previewCard, url),
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
   const handleInstagramShare = async () => {
     const created = await ensureShareCard();
     const url = created ? buildRealityShareUrl(created.id) : effectiveShareUrl;
     const cardToShare = created ?? previewCard;
+    recordStudioShare('instagram', created?.id);
     downloadRealityCardPng(cardToShare, 'story');
     const caption = buildInstagramCaption(cardToShare, url);
     await copyToClipboard(caption);
@@ -309,6 +310,7 @@ export function BusinessRealityCard({
   const handleNativeShare = async () => {
     const created = await ensureShareCard();
     if (!created) return;
+    recordStudioShare('native', created.id);
     const url = buildRealityShareUrl(created.id);
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
@@ -488,37 +490,23 @@ export function BusinessRealityCard({
             Share & Export
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <a
-              href={buildWhatsAppShareUrl(previewCard, effectiveShareUrl)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                trackEvent('share_card_created', {
-                  channel: 'whatsapp',
-                  stage: profile.stage,
-                })
-              }
-              className="px-3 py-2.5 rounded-xl text-xs font-bold text-center bg-[#1F7A3A] hover:bg-[#196630] text-[#FFF4E2] border border-[#1E1412] inline-flex items-center justify-center gap-1.5 transition-colors"
+            <button
+              type="button"
+              onClick={() => void handleWhatsAppShare()}
+              className="px-3 py-2.5 rounded-xl text-xs font-bold text-center bg-[#1F7A3A] hover:bg-[#196630] text-[#FFF4E2] border border-[#1E1412] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>WhatsApp</span>
-            </a>
+            </button>
 
-            <a
-              href={buildLinkedInShareUrl(previewCard, effectiveShareUrl)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                trackEvent('share_card_created', {
-                  channel: 'linkedin',
-                  stage: profile.stage,
-                })
-              }
-              className="px-3 py-2.5 rounded-xl text-xs font-bold text-center bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white border border-[#1E1412] inline-flex items-center justify-center gap-1.5 transition-colors"
+            <button
+              type="button"
+              onClick={() => void handleLinkedInShare()}
+              className="px-3 py-2.5 rounded-xl text-xs font-bold text-center bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white border border-[#1E1412] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <Linkedin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>LinkedIn</span>
-            </a>
+            </button>
 
             <button
               type="button"
@@ -640,7 +628,7 @@ export function BusinessRealityCard({
               <div className="flex items-center gap-3">
                 <JammieMascotBadge size="sm" />
                 <div>
-                  <JammieWordmark heightClass="h-5 w-[90px]" className="text-[#FFF4E2]" />
+                  <JammieWordmark heightClass="h-7" className="text-[#FFF4E2]" />
                   <div className="font-mono text-[10px] text-[#FFF4E2]/85 uppercase tracking-wider">
                     Business Reality Card · {previewCard.stage} Stage
                   </div>

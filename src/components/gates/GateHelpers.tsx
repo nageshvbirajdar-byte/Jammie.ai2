@@ -110,3 +110,25 @@ export function SourceLinkChip({
     </a>
   );
 }
+
+export function CrackJarPrompt({
+  onCrackJar,
+}: {
+  onCrackJar?: () => void;
+}) {
+  if (!onCrackJar) return null;
+  return (
+    <div className="rounded-2xl border border-[#DFCBB1] bg-[#FFF9F0] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="text-xs text-[#4A3A32] font-medium">
+        Turn your business insight into a shareable Jammie label.
+      </div>
+      <button
+        type="button"
+        onClick={onCrackJar}
+        className="jammie-btn-secondary px-4 py-2 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer shrink-0 self-start sm:self-auto"
+      >
+        CRACK MY BUSINESS JAR →
+      </button>
+    </div>
+  );
+}

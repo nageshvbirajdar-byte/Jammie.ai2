@@ -13,7 +13,7 @@ import type {
   FounderProfile,
   MarketReveal,
 } from '../../types/jammie.ts';
-import { EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
+import { CrackJarPrompt, EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
 
 interface GateMarketProps {
   profile: FounderProfile;
@@ -23,6 +23,7 @@ interface GateMarketProps {
   onGoToNextSpill?: () => void;
   onGoToPrevSpill?: () => void;
   onBackToOverview?: () => void;
+  onCrackJar?: () => void;
 }
 
 type RippleLayer = 'context' | 'trend' | 'opportunity';
@@ -35,6 +36,7 @@ export function GateMarket({
   onGoToNextSpill,
   onGoToPrevSpill,
   onBackToOverview,
+  onCrackJar,
 }: GateMarketProps) {
   const [activeLayer, setActiveLayer] = useState<RippleLayer>('opportunity');
   const [showWhy, setShowWhy] = useState(false);
@@ -347,6 +349,8 @@ export function GateMarket({
           )}
         </div>
       </div>
+
+      <CrackJarPrompt onCrackJar={onCrackJar} />
     </div>
   );
 }

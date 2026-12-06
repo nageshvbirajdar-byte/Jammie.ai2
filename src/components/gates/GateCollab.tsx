@@ -12,7 +12,7 @@ import type {
   CollabReveal,
   FounderProfile,
 } from '../../types/jammie.ts';
-import { EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
+import { CrackJarPrompt, EvidenceBadge, OriginBadge, SourceLinkChip } from './GateHelpers.tsx';
 
 interface GateCollabProps {
   profile: FounderProfile;
@@ -22,6 +22,7 @@ interface GateCollabProps {
   onGoToNextSpill?: () => void;
   onGoToPrevSpill?: () => void;
   onBackToOverview?: () => void;
+  onCrackJar?: () => void;
 }
 
 export function GateCollab({
@@ -32,6 +33,7 @@ export function GateCollab({
   onGoToNextSpill,
   onGoToPrevSpill,
   onBackToOverview,
+  onCrackJar,
 }: GateCollabProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [showWhy, setShowWhy] = useState(false);
@@ -290,6 +292,8 @@ export function GateCollab({
           )}
         </div>
       </div>
+
+      <CrackJarPrompt onCrackJar={onCrackJar} />
     </div>
   );
 }

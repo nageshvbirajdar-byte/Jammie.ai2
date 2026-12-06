@@ -13,13 +13,15 @@ declare global {
   }
 }
 
+const ID_PATTERN = /^[a-zA-Z0-9_-]{4,36}$/;
+
 export function captureReferralFromUrl(search?: string): string | null {
   if (typeof window === 'undefined') return null;
   const query = search ?? window.location.search;
   const params = new URLSearchParams(query);
   const ref = params.get('ref');
   if (ref) {
-    const clean = ref.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    const clean = ref.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
     if (clean) {
       try {
         window.sessionStorage.setItem(REF_STORAGE_KEY, clean);
@@ -36,14 +38,74 @@ export function captureReferralFromUrl(search?: string): string | null {
   }
 }
 
-export function captureShareIdFromUrl(search?: string): string | null {
-  if (typeof window === 'undefined') return null;
-  const query = search ?? window.location.search;
+export function captureShareIdFromUrl(
+  search?: string,
+  pathname?: string
+): string | null {
+  if (typeof window === 'undefined' && search === undefined) return null;
+  const query =
+    search ?? (typeof window !== 'undefined' ? window.location.search : '');
+  const path =
+    pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '');
   const params = new URLSearchParams(query);
-  const raw = params.get('share');
-  if (!raw) return null;
-  const clean = raw.trim();
-  return /^[a-zA-Z0-9_-]{4,24}$/.test(clean) ? clean : null;
+
+  // Primary referral URL format: /play?ref=<share-card-id>
+  if (path.replace(/\/+$/, '') === '/play') {
+    const refVal = params.get('ref')?.trim() || '';
+    if (ID_PATTERN.test(refVal)) {
+      return refVal;
+    }
+  }
+
+  // Legacy format: /?share=<share-card-id>&ref=share
+  const legacyShare = params.get('share')?.trim() || '';
+  if (ID_PATTERN.test(legacyShare)) {
+    return legacyShare;
+  }
+
+  return null;
+}
+
+export type ClientPrototypeMetric =
+  | 'results_generated'
+  | 'shares_started'
+  | 'waitlist_clicks';
+
+export function recordPrototypeMetric(
+  metric: ClientPrototypeMetric,
+  eventId: string,
+  shareId?: string
+): void {
+  if (typeof window === 'undefined') return;
+  const cleanId = eventId.replace(/[^a-zA-Z0-9_:-]/g, '').slice(0, 80);
+  if (cleanId.length < 6) return;
+
+  const payload = JSON.stringify({
+    metric,
+    eventId: cleanId,
+    ...(shareId && ID_PATTERN.test(shareId) ? { shareId } : {}),
+  });
+
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.sendBeacon === 'function'
+    ) {
+      const blob = new Blob([payload], { type: 'application/json' });
+      const queued = navigator.sendBeacon('/api/metrics/event', blob);
+      if (queued) return;
+    }
+    void fetch('/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {
+      // Non-blocking
+    });
+  } catch {
+    // Non-blocking
+  }
 }
 
 export function sanitizeMetadata(

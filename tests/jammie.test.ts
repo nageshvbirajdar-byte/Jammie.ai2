@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { createApp } from '../server.ts';
-import { sanitizeMetadata } from '../src/lib/analytics.ts';
+import { createApp, type CreateAppOptions } from '../server.ts';
+import {
+  captureShareIdFromUrl,
+  sanitizeMetadata,
+} from '../src/lib/analytics.ts';
+import {
+  buildFinalRealityCard,
+  buildJarExperienceBundle,
+} from '../src/lib/jarEngine.ts';
 import { buildRealityShareUrl, sanitizeExternalHref } from '../src/lib/share.ts';
 import { buildStagePlanTemplate } from '../src/server/founderDraft.ts';
 import {
@@ -16,8 +26,11 @@ import {
   parseHtmlSummary,
 } from '../src/server/urlExtractor.ts';
 
-async function startTestServer() {
-  const app = createApp();
+async function startTestServer(options: CreateAppOptions = {}) {
+  const app = createApp({
+    dbPath: options.dbPath ?? ':memory:',
+    writeRateLimitMax: options.writeRateLimitMax ?? 200,
+  });
   const server = http.createServer(app);
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', () => resolve());
@@ -29,7 +42,11 @@ async function startTestServer() {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   return {
     baseUrl,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      const protoDb = app.locals.prototypeDb as { close?: () => void } | undefined;
+      protoDb?.close?.();
+    },
   };
 }
 
@@ -108,7 +125,11 @@ test('sanitizeExternalHref and sanitizeMetadata enforce privacy and link safety'
   assert.deepEqual(clean, { stage: 'builder', chapter: 4 });
 
   const shareUrl = buildRealityShareUrl('abc12345', 'https://app.jammie.ai/?foo=bar');
-  assert.equal(shareUrl, 'https://app.jammie.ai/?share=abc12345&ref=share');
+  assert.equal(shareUrl, 'https://app.jammie.ai/play?ref=abc12345');
+
+  assert.equal(captureShareIdFromUrl('?ref=abc12345', '/play'), 'abc12345');
+  assert.equal(captureShareIdFromUrl('?share=xyz98765&ref=share', '/'), 'xyz98765');
+  assert.equal(captureShareIdFromUrl('?ref=bad', '/'), null);
 });
 
 test('30-day growth plan adapts to Dreamer, Builder, and Scaler stages', () => {
@@ -415,6 +436,56 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
       'Live research is taking a break. Your reveal is ready.'
     );
     await fetch(`${baseUrl}/api/workspace/ws_multigoal_1`, { method: 'DELETE' });
+
+    // Business Label share card enforces AN INDEPENDENT FOUNDER and strips sensitive truthLine
+    const labelShareRes = await fetch(`${baseUrl}/api/share-cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        card: {
+          displayLabel: 'CrumbCraft Secret',
+          hideBusinessName: true,
+          excludeSensitiveFindings: true,
+          stage: 'builder',
+          marketCategory: 'Specialty Food',
+          positioningSnapshot: 'WARM SOURDOUGH IN 15 MIN',
+          featuredDiscoveryTitle: 'THE LOCAL LEGEND · TOO VAGUE',
+          featuredDiscoveryText: 'Confidential internal margin blind spot.',
+          nextMoveHeadline: 'Test 5 neighborhood coffee shop bundles.',
+          archetypeId: 'local_legend',
+          archetypeTitle: 'THE LOCAL LEGEND',
+          archetypeSummary: 'Local word-of-mouth potential.',
+          obstacleId: 'too_vague',
+          obstacleLabel: 'TOO VAGUE',
+          truthLine: 'Confidential internal unit-cost risk exposed here.',
+          nextMove: 'Test 5 neighborhood coffee shop bundles.',
+          evidenceBadgeText: 'EARLY SIGNAL · JAMMIE HYPOTHESIS',
+          evidenceTag: 'hypothesis',
+          isUnverifiedDraft: true,
+        },
+      }),
+    });
+    assert.equal(labelShareRes.status, 201);
+    const labelCreated = (await labelShareRes.json()) as {
+      shareCard: {
+        card: {
+          displayLabel: string;
+          archetypeTitle?: string;
+          truthLine?: string;
+          featuredDiscoveryText: string;
+        };
+      };
+    };
+    assert.equal(labelCreated.shareCard.card.displayLabel, 'AN INDEPENDENT FOUNDER');
+    assert.equal(labelCreated.shareCard.card.archetypeTitle, 'THE LOCAL LEGEND');
+    assert.equal(
+      (labelCreated.shareCard.card.truthLine || '').includes('Confidential'),
+      false
+    );
+    assert.equal(
+      labelCreated.shareCard.card.featuredDiscoveryText.includes('Confidential'),
+      false
+    );
   } finally {
     if (prevKey !== undefined) {
       process.env.GEMINI_API_KEY = prevKey;
@@ -422,3 +493,359 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
     await close();
   }
 });
+
+test('Jar engine deterministically maps active business signals, low-evidence hypothesis labels, and avoids cross-workspace leakage', () => {
+  const now = new Date().toISOString();
+  const localBakeryWs = {
+    workspaceId: 'ws_bakery',
+    profile: {
+      businessName: 'CrumbCraft Brooklyn',
+      businessDescription: 'Local neighborhood sourdough bakery cafe',
+      stage: 'builder' as const,
+      targetCustomer: 'Morning commuters',
+      geography: 'Brooklyn, NY',
+      primaryGoal: 'Grow neighborhood foot traffic and local visibility',
+      location: {
+        operationModel: 'single_location' as const,
+        cityRegion: 'Brooklyn, NY',
+        confirmedByFounder: true,
+        detectedFromUrl: false,
+      },
+    },
+    teaser: {
+      classification: 'Local Bakery & Cafe',
+      marketCategory: 'Local Bakery',
+      initialAlternatives: ['Corner Coffee', 'Grocery Bakery'],
+      promisingArea: 'Morning commuter bundles',
+      teaserHeadline: 'Local bakery teaser',
+      teaserInsight: 'Hard to find outside your block',
+      tag: 'hypothesis' as const,
+      confidence: 'low' as const,
+    },
+    modules: [],
+    reveals: null,
+    lastJobId: null,
+    isFounderDraftMode: true,
+    savedRealityCard: null,
+    chatHistory: [],
+    updatedAt: now,
+  };
+
+  const bakeryBundle = buildJarExperienceBundle(localBakeryWs, [1]);
+  assert.equal(bakeryBundle.businessName, 'CrumbCraft Brooklyn');
+  assert.equal(bakeryBundle.hasEnoughEvidence, false);
+  assert.equal(bakeryBundle.obstacle.displayLabel.startsWith('LIKELY FRICTION: '), true);
+  assert.equal(bakeryBundle.evidenceProfileLabel.includes('EARLY SIGNAL'), true);
+  assert.equal(bakeryBundle.whyReasons.length, 3);
+  assert.equal(bakeryBundle.truthLineCandidates.length, 3);
+
+  const pricingSaasWs = {
+    workspaceId: 'ws_saas',
+    profile: {
+      businessName: 'QuotePulse',
+      businessDescription:
+        'Automated pricing calculator helping agencies clearly explain subscription cost tiers before buyers switch.',
+      stage: 'builder' as const,
+      targetCustomer: 'Design agencies',
+      geography: 'Global',
+      primaryGoal: 'Stop buyers from hesitating over price and switch from spreadsheets',
+      websiteUrl: 'https://quotepulse.example',
+      extractedSite: {
+        url: 'https://quotepulse.example',
+        title: 'QuotePulse — Clear Pricing',
+        h1: 'Turn agency quotes into instant client approvals',
+        description: 'Clear agency pricing software',
+        textSummary: 'Clear pricing and easy switch from spreadsheets.',
+        fetchedAt: now,
+      },
+    },
+    teaser: null,
+    modules: [
+      { id: 'company_xray' as const, title: 'X-Ray', status: 'completed' as const, summary: 'ok', claims: [], sources: [], updatedAt: now },
+      { id: 'market_signals' as const, title: 'Market', status: 'completed' as const, summary: 'ok', claims: [], sources: [], updatedAt: now },
+    ],
+    reveals: {
+      mirror: {
+        whatYouOffer: 'Instant agency pricing software',
+        whoYouServe: 'Design agencies',
+        coreProblemSolved: 'Pricing confusion',
+        positioningSummary: 'Turn agency quotes into instant approvals',
+        keyDifferentiation: 'Live transparent pricing vs spreadsheets',
+        tag: 'fact' as const,
+        confidence: 'high' as const,
+      },
+      competitors: [],
+      customer: {
+        likelySegments: ['Boutique agencies'],
+        buyingDrivers: ['Clear pricing'],
+        purchaseObjections: ['Price feels unclear on custom retainers'],
+        observedSignals: [
+          { claim: 'Website H1 observed', tag: 'fact' as const, confidence: 'high' as const },
+        ],
+        inferredPatterns: ['Buyers hesitate over pricing clarity'],
+        unmetNeeds: [],
+      },
+      opportunities: [],
+      blindSpot: {
+        title: 'Pricing clarity',
+        explanation: 'Prospects hesitate because custom retainer pricing feels unclear.',
+        category: 'strategic_risk' as const,
+        evidenceSummary: 'Observed pricing friction on site.',
+        tag: 'estimate' as const,
+        confidence: 'high' as const,
+        sources: [],
+        explicitUnknowns: 'Conversion rate is not verified.',
+      },
+      growthPlan: {
+        planTitle: 'Plan',
+        stageLabel: 'Builder',
+        budgetFitNote: 'Lean',
+        tasks: [],
+      },
+    },
+    lastJobId: 'job_saas',
+    isFounderDraftMode: false,
+    savedRealityCard: null,
+    chatHistory: [],
+    updatedAt: now,
+  };
+
+  const saasBundle = buildJarExperienceBundle(pricingSaasWs, [1, 2]);
+  assert.equal(saasBundle.businessName, 'QuotePulse');
+  assert.equal(saasBundle.hasEnoughEvidence, true);
+  assert.equal(saasBundle.obstacle.id, 'price_unclear');
+  assert.equal(saasBundle.obstacle.displayLabel, 'PRICE FEELS UNCLEAR');
+  assert.equal(saasBundle.truthLineCandidates.some((t) => t.includes('CrumbCraft')), false);
+
+  const cardA = buildFinalRealityCard(bakeryBundle, localBakeryWs, {
+    cardTheme: 'cream',
+    hideBusinessName: false,
+    excludeSensitiveFindings: false,
+    variantSeed: 0,
+  });
+  const cardB = buildFinalRealityCard(bakeryBundle, localBakeryWs, {
+    cardTheme: 'cream',
+    hideBusinessName: false,
+    excludeSensitiveFindings: false,
+    variantSeed: 0,
+  });
+  assert.equal(cardA.archetypeTitle, cardB.archetypeTitle);
+  assert.equal(cardA.truthLine, cardB.truthLine);
+  assert.equal(cardA.evidenceBadgeText, 'Founder input + AI hypothesis');
+
+  const saasCard = buildFinalRealityCard(saasBundle, pricingSaasWs, {
+    cardTheme: 'strawberry',
+    hideBusinessName: true,
+    excludeSensitiveFindings: false,
+    variantSeed: 0,
+  });
+  assert.equal(saasCard.evidenceBadgeText, 'Live research supported');
+  assert.equal(saasCard.displayLabel, 'AN INDEPENDENT FOUNDER');
+});
+
+test('Public config, idempotent prototype metrics, protected internal metrics, SQLite persistence, and rate limiting behave securely', async () => {
+  const prevWaitlist = process.env.PUBLIC_WAITLIST_URL;
+  const prevTeam = process.env.PUBLIC_TEAM_TAG;
+  const prevAdminKey = process.env.METRICS_ADMIN_KEY;
+
+  delete process.env.PUBLIC_WAITLIST_URL;
+  delete process.env.PUBLIC_TEAM_TAG;
+  delete process.env.METRICS_ADMIN_KEY;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jammie-proto-test-'));
+  const dbPath = path.join(tmpDir, 'test.db');
+  let createdShareId = '';
+
+  const srv1 = await startTestServer({ dbPath, writeRateLimitMax: 50 });
+  try {
+    // 1. /api/config returns nulls when unset
+    const cfgEmpty = await fetch(`${srv1.baseUrl}/api/config`);
+    assert.equal(cfgEmpty.status, 200);
+    assert.deepEqual(await cfgEmpty.json(), { waitlistUrl: null, teamTag: null });
+
+    // 2. /api/config sanitizes valid values and rejects unsafe schemes
+    process.env.PUBLIC_WAITLIST_URL = 'javascript:alert(1)';
+    process.env.PUBLIC_TEAM_TAG = 'Team <b>Jam</b>';
+    const cfgUnsafe = await fetch(`${srv1.baseUrl}/api/config`);
+    const cfgUnsafeJson = (await cfgUnsafe.json()) as {
+      waitlistUrl: string | null;
+      teamTag: string | null;
+    };
+    assert.equal(cfgUnsafeJson.waitlistUrl, null);
+    assert.equal(cfgUnsafeJson.teamTag?.includes('<'), false);
+    assert.equal(cfgUnsafeJson.teamTag?.includes('>'), false);
+
+    process.env.PUBLIC_WAITLIST_URL = 'https://jammie.ai/waitlist?src=card';
+    process.env.PUBLIC_TEAM_TAG = 'Built by Studio Jammie';
+    const cfgSafe = await fetch(`${srv1.baseUrl}/api/config`);
+    assert.deepEqual(await cfgSafe.json(), {
+      waitlistUrl: 'https://jammie.ai/waitlist?src=card',
+      teamTag: 'Built by Studio Jammie',
+    });
+
+    // 3. /api/internal/metrics fails closed without key
+    const unconfiguredMetrics = await fetch(`${srv1.baseUrl}/api/internal/metrics`);
+    assert.equal(unconfiguredMetrics.status, 503);
+
+    process.env.METRICS_ADMIN_KEY = 'super-secret-internal-key-99';
+    const missingAuth = await fetch(`${srv1.baseUrl}/api/internal/metrics`);
+    assert.equal(missingAuth.status, 401);
+
+    const wrongAuth = await fetch(`${srv1.baseUrl}/api/internal/metrics`, {
+      headers: { Authorization: 'Bearer wrong-key' },
+    });
+    assert.equal(wrongAuth.status, 401);
+
+    // 4. Metric validation + idempotency
+    const badMetric = await fetch(`${srv1.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metric: 'fake_metric', eventId: 'evt_123456' }),
+    });
+    assert.equal(badMetric.status, 400);
+
+    const badEventId = await fetch(`${srv1.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metric: 'results_generated', eventId: 'x' }),
+    });
+    assert.equal(badEventId.status, 400);
+
+    const ev1 = await fetch(`${srv1.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metric: 'results_generated',
+        eventId: 'gen:ws_1:card_001',
+      }),
+    });
+    assert.equal(ev1.status, 200);
+    assert.equal(((await ev1.json()) as { incremented: boolean }).incremented, true);
+
+    // Duplicate eventId must NOT double-increment
+    const ev1Dup = await fetch(`${srv1.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metric: 'results_generated',
+        eventId: 'gen:ws_1:card_001',
+      }),
+    });
+    assert.equal(ev1Dup.status, 200);
+    assert.equal(((await ev1Dup.json()) as { incremented: boolean }).incremented, false);
+
+    await fetch(`${srv1.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metric: 'shares_started',
+        eventId: 'share:ws_1:001',
+      }),
+    });
+    await fetch(`${srv1.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metric: 'waitlist_clicks',
+        eventId: 'waitlist:ws_1:001',
+      }),
+    });
+
+    const metricsOk = await fetch(`${srv1.baseUrl}/api/internal/metrics`, {
+      headers: { Authorization: 'Bearer super-secret-internal-key-99' },
+    });
+    assert.equal(metricsOk.status, 200);
+    const metricsJson = (await metricsOk.json()) as {
+      counts: { results_generated: number; shares_started: number; waitlist_clicks: number };
+    };
+    assert.deepEqual(metricsJson.counts, {
+      results_generated: 1,
+      shares_started: 1,
+      waitlist_clicks: 1,
+    });
+
+    // Save a share card before simulating restart
+    const shareRes = await fetch(`${srv1.baseUrl}/api/share-cards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        card: {
+          displayLabel: 'Toast Lab',
+          hideBusinessName: false,
+          excludeSensitiveFindings: false,
+          stage: 'builder',
+          marketCategory: 'Food Tech',
+          positioningSnapshot: 'Smart toaster breakfast boxes',
+          featuredDiscoveryTitle: 'THE HIDDEN GEM · TOO VAGUE',
+          featuredDiscoveryText: 'Strong product hidden behind generic copy.',
+          nextMoveHeadline: 'Put your 5-second promise at the top.',
+          archetypeId: 'hidden_gem',
+          archetypeTitle: 'THE HIDDEN GEM',
+          obstacleId: 'too_vague',
+          obstacleLabel: 'TOO VAGUE',
+          truthLine: 'Strong product hidden behind generic copy.',
+          nextMove: 'Put your 5-second promise at the top.',
+          evidenceBadgeText: 'Founder input + AI hypothesis',
+          evidenceTag: 'hypothesis',
+        },
+      }),
+    });
+    assert.equal(shareRes.status, 201);
+    createdShareId = ((await shareRes.json()) as { shareCard: { id: string } }).shareCard.id;
+  } finally {
+    await srv1.close();
+  }
+
+  // 5. Simulate server restart against same SQLite DB file
+  const srv2 = await startTestServer({ dbPath, writeRateLimitMax: 3 });
+  try {
+    const persistedShare = await fetch(`${srv2.baseUrl}/api/share-cards/${createdShareId}`);
+    assert.equal(persistedShare.status, 200);
+    const persistedShareJson = (await persistedShare.json()) as {
+      shareCard: { card: { archetypeTitle?: string } };
+    };
+    assert.equal(persistedShareJson.shareCard.card.archetypeTitle, 'THE HIDDEN GEM');
+
+    const persistedMetrics = await fetch(`${srv2.baseUrl}/api/internal/metrics`, {
+      headers: { 'x-admin-key': 'super-secret-internal-key-99' },
+    });
+    assert.equal(persistedMetrics.status, 200);
+    const persistedCounts = ((await persistedMetrics.json()) as {
+      counts: { results_generated: number; shares_started: number; waitlist_clicks: number };
+    }).counts;
+    assert.deepEqual(persistedCounts, {
+      results_generated: 1,
+      shares_started: 1,
+      waitlist_clicks: 1,
+    });
+
+    // 6. Rate limiter enforces 429 after max requests (writeRateLimitMax = 3; persistedShare used #1)
+    await fetch(`${srv2.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metric: 'shares_started', eventId: 'rl_test_2' }),
+    });
+    await fetch(`${srv2.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metric: 'shares_started', eventId: 'rl_test_3' }),
+    });
+    const rateLimited = await fetch(`${srv2.baseUrl}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metric: 'shares_started', eventId: 'rl_test_4' }),
+    });
+    assert.equal(rateLimited.status, 429);
+  } finally {
+    await srv2.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (prevWaitlist !== undefined) process.env.PUBLIC_WAITLIST_URL = prevWaitlist;
+    else delete process.env.PUBLIC_WAITLIST_URL;
+    if (prevTeam !== undefined) process.env.PUBLIC_TEAM_TAG = prevTeam;
+    else delete process.env.PUBLIC_TEAM_TAG;
+    if (prevAdminKey !== undefined) process.env.METRICS_ADMIN_KEY = prevAdminKey;
+    else delete process.env.METRICS_ADMIN_KEY;
+  }
+});
+
+

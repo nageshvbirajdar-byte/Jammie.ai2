@@ -348,9 +348,10 @@ export function GateBrandMove({
           <button
             type="button"
             onClick={onOpenCard}
-            className="jammie-btn-secondary px-4 py-2.5 rounded-full text-xs font-extrabold cursor-pointer"
+            title="Turn your business insight into a shareable Jammie label."
+            className="jammie-btn-secondary px-4 py-2.5 rounded-full text-xs font-extrabold uppercase tracking-wider cursor-pointer"
           >
-            View My Reality Card
+            CRACK MY BUSINESS JAR →
           </button>
 
           {onBackToOverview && (

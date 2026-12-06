@@ -54,13 +54,9 @@ export function buildRealityShareUrl(
     (typeof window !== 'undefined' ? window.location.href : fallbackOrigin);
   try {
     const url = new URL(raw);
-    url.search = '';
-    url.hash = '';
-    url.searchParams.set('share', shareId);
-    url.searchParams.set('ref', 'share');
-    return url.toString();
+    return `${url.origin}/play?ref=${encodeURIComponent(shareId)}`;
   } catch {
-    return `${fallbackOrigin}/?share=${encodeURIComponent(shareId)}&ref=share`;
+    return `${fallbackOrigin}/play?ref=${encodeURIComponent(shareId)}`;
   }
 }
 
@@ -68,6 +64,16 @@ export function buildRealityShareMessage(
   card: BusinessRealityCard,
   shareUrl: string
 ): string {
+  if (card.archetypeTitle) {
+    const cleanObstacle = (card.obstacleLabel || 'TOO VAGUE').replace(
+      /^LIKELY FRICTION:\s*/i,
+      ''
+    );
+    return (
+      `Jammie said my business is ${card.archetypeTitle}. I saved my spread from "${cleanObstacle}." What would Jammie find in yours?\n\n` +
+      `${shareUrl}`
+    );
+  }
   const hook =
     card.wittyHeadline?.trim() ||
     `${card.displayLabel} just ran a Jammie Outside-In Reveal (${card.marketCategory}).`;
@@ -91,6 +97,14 @@ export function buildLinkedInShareUrl(
   card: BusinessRealityCard,
   shareUrl: string
 ): string {
+  if (card.archetypeTitle) {
+    const cleanObstacle = (card.obstacleLabel || 'TOO VAGUE').replace(
+      /^LIKELY FRICTION:\s*/i,
+      ''
+    );
+    const text = `Jammie said my business is ${card.archetypeTitle}. I saved my spread from "${cleanObstacle}." What would Jammie find in yours? ${shareUrl}`;
+    return `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`;
+  }
   const text = buildRealityShareMessage(card, shareUrl);
   return `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`;
 }
@@ -99,6 +113,20 @@ export function buildInstagramCaption(
   card: BusinessRealityCard,
   shareUrl: string
 ): string {
+  if (card.archetypeTitle) {
+    const cleanObstacle = (card.obstacleLabel || 'TOO VAGUE').replace(
+      /^LIKELY FRICTION:\s*/i,
+      ''
+    );
+    const truth = card.truthLine || card.featuredDiscoveryText;
+    const bet = card.nextMove || card.nextMoveHeadline;
+    return (
+      `Jammie said my business is ${card.archetypeTitle}. I saved my spread from "${cleanObstacle}." What would Jammie find in yours?\n\n` +
+      `${truth}\n` +
+      `NEXT BET: ${bet}\n\n` +
+      `Crack yours: ${shareUrl}\n#JammieAI #CrackYourBusinessJar #FounderLabel`
+    );
+  }
   const hook =
     card.wittyHeadline?.trim() ||
     `${card.displayLabel} — Business Reality Card (${card.marketCategory})`;
@@ -228,9 +256,259 @@ const THEME_PALETTES: Record<
 
 export type RealityCardExportFormat = 'square' | 'feed' | 'story';
 
+function drawArchetypeEmblemCanvas(
+  ctx: CanvasRenderingContext2D,
+  archetypeId: string | undefined,
+  cx: number,
+  cy: number,
+  radius: number,
+  strokeColor: string,
+  fillAccent: string
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = strokeColor;
+  ctx.fillStyle = fillAccent;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Badge outer ring
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(215, 25, 47, 0.14)';
+  ctx.fill();
+  ctx.stroke();
+
+  const r = radius * 0.56;
+  ctx.fillStyle = fillAccent;
+  ctx.strokeStyle = strokeColor;
+
+  switch (archetypeId) {
+    case 'hidden_gem': {
+      // Faceted diamond
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.6, -r * 0.55);
+      ctx.lineTo(r * 0.6, -r * 0.55);
+      ctx.lineTo(r, -r * 0.1);
+      ctx.lineTo(0, r * 0.9);
+      ctx.lineTo(-r, -r * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r, -r * 0.1);
+      ctx.lineTo(r, -r * 0.1);
+      ctx.moveTo(-r * 0.4, -r * 0.55);
+      ctx.lineTo(0, r * 0.9);
+      ctx.lineTo(r * 0.4, -r * 0.55);
+      ctx.stroke();
+      break;
+    }
+    case 'local_legend': {
+      // Map pin + inner star dot
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.25, r * 0.65, Math.PI, 0, false);
+      ctx.quadraticCurveTo(r * 0.65, r * 0.2, 0, r * 0.95);
+      ctx.quadraticCurveTo(-r * 0.65, r * 0.2, -r * 0.65, -r * 0.25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.25, r * 0.24, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFF4E2';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'category_shaker': {
+      // Lightning bolt
+      ctx.beginPath();
+      ctx.moveTo(r * 0.18, -r * 0.9);
+      ctx.lineTo(-r * 0.55, r * 0.05);
+      ctx.lineTo(0, r * 0.05);
+      ctx.lineTo(-r * 0.2, r * 0.9);
+      ctx.lineTo(r * 0.55, -r * 0.08);
+      ctx.lineTo(0, -r * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'trust_builder': {
+      // Shield + checkmark
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.85);
+      ctx.lineTo(r * 0.72, -r * 0.55);
+      ctx.quadraticCurveTo(r * 0.7, r * 0.35, 0, r * 0.92);
+      ctx.quadraticCurveTo(-r * 0.7, r * 0.35, -r * 0.72, -r * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.3, 0);
+      ctx.lineTo(-r * 0.06, r * 0.26);
+      ctx.lineTo(r * 0.36, -r * 0.24);
+      ctx.strokeStyle = '#FFF4E2';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      break;
+    }
+    case 'quiet_powerhouse': {
+      // Stacked monolith / anvil bars
+      ctx.fillRect(-r * 0.72, r * 0.28, r * 1.44, r * 0.36);
+      ctx.strokeRect(-r * 0.72, r * 0.28, r * 1.44, r * 0.36);
+      ctx.fillRect(-r * 0.52, -r * 0.22, r * 1.04, r * 0.38);
+      ctx.strokeRect(-r * 0.52, -r * 0.22, r * 1.04, r * 0.38);
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.6, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'crowd_pleaser': {
+      // Crown
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, r * 0.5);
+      ctx.lineTo(-r * 0.85, -r * 0.45);
+      ctx.lineTo(-r * 0.32, r * 0.05);
+      ctx.lineTo(0, -r * 0.68);
+      ctx.lineTo(r * 0.32, r * 0.05);
+      ctx.lineTo(r * 0.85, -r * 0.45);
+      ctx.lineTo(r * 0.8, r * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'attention_thief': {
+      // Eye + spark iris
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.9, 0);
+      ctx.quadraticCurveTo(0, -r * 0.78, r * 0.9, 0);
+      ctx.quadraticCurveTo(0, r * 0.78, -r * 0.9, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#FFF4E2';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
+      ctx.fillStyle = fillAccent;
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'next_big_thing': {
+      // Rising starburst / rocket arrow
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.92);
+      ctx.lineTo(r * 0.5, -r * 0.15);
+      ctx.lineTo(r * 0.2, -r * 0.15);
+      ctx.lineTo(r * 0.2, r * 0.78);
+      ctx.lineTo(-r * 0.2, r * 0.78);
+      ctx.lineTo(-r * 0.2, -r * 0.15);
+      ctx.lineTo(-r * 0.5, -r * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    default: {
+      // Comeback story: bold rising loop arrow / phoenix crest
+      ctx.beginPath();
+      ctx.arc(0, r * 0.08, r * 0.65, Math.PI * 0.2, Math.PI * 1.75, false);
+      ctx.strokeStyle = fillAccent;
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.32, -r * 0.78);
+      ctx.lineTo(r * 0.78, -r * 0.42);
+      ctx.lineTo(r * 0.28, -r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function drawJarToastStampCanvas(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  strokeColor: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 3;
+  // Tiny jam jar silhouette
+  ctx.fillStyle = '#D7192F';
+  ctx.fillRect(-26, -12, 30, 34);
+  ctx.strokeRect(-26, -12, 30, 34);
+  ctx.fillStyle = '#F5A54A';
+  ctx.fillRect(-24, -20, 26, 8);
+  ctx.strokeRect(-24, -20, 26, 8);
+  // Tiny toast slice overlapping
+  ctx.fillStyle = '#FFF4E2';
+  ctx.fillRect(6, -6, 26, 28);
+  ctx.strokeRect(6, -6, 26, 28);
+  ctx.fillStyle = '#D7192F';
+  ctx.fillRect(11, 1, 16, 12);
+  ctx.restore();
+}
+
+let cachedMascotImg: HTMLImageElement | null = null;
+let cachedWordmarkImg: HTMLImageElement | null = null;
+
+if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
+  const mascot = new Image();
+  mascot.src = '/assets/jammie-mascot.png';
+  cachedMascotImg = mascot;
+
+  const wordmark = new Image();
+  wordmark.src = '/assets/jammie-wordmark.png';
+  cachedWordmarkImg = wordmark;
+}
+
+function drawTintedWordmark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  height: number,
+  color: string
+): boolean {
+  if (
+    !cachedWordmarkImg ||
+    !cachedWordmarkImg.complete ||
+    cachedWordmarkImg.naturalWidth === 0 ||
+    typeof document === 'undefined'
+  ) {
+    return false;
+  }
+  const width = Math.round(
+    height * (cachedWordmarkImg.naturalWidth / cachedWordmarkImg.naturalHeight)
+  );
+  const off = document.createElement('canvas');
+  off.width = width;
+  off.height = height;
+  const octx = off.getContext('2d');
+  if (!octx) return false;
+  octx.drawImage(cachedWordmarkImg, 0, 0, width, height);
+  octx.globalCompositeOperation = 'source-in';
+  octx.fillStyle = color;
+  octx.fillRect(0, 0, width, height);
+  ctx.drawImage(off, x, y, width, height);
+  return true;
+}
+
 export function downloadRealityCardPng(
   card: BusinessRealityCard,
-  format: RealityCardExportFormat = 'feed'
+  format: RealityCardExportFormat = 'story',
+  waitlistBadgeText?: string | null
 ): boolean {
   if (typeof document === 'undefined') return false;
   const width = 1080;
@@ -249,7 +527,7 @@ export function downloadRealityCardPng(
   ctx.fillRect(0, 0, width, height);
 
   const glow = ctx.createRadialGradient(540, 260, 40, 540, 260, 620);
-  glow.addColorStop(0, 'rgba(215, 25, 47, 0.24)');
+  glow.addColorStop(0, 'rgba(215, 25, 47, 0.28)');
   glow.addColorStop(1, 'rgba(30, 20, 18, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
@@ -271,7 +549,7 @@ export function downloadRealityCardPng(
   ctx.strokeRect(cardX, cardY, cardW, cardH);
 
   // Header band + Decorative Strawberry Jam Drips
-  const headerH = 128;
+  const headerH = 144;
   ctx.fillStyle = pal.headerBg;
   ctx.fillRect(cardX, cardY, cardW, headerH);
 
@@ -294,6 +572,213 @@ export function downloadRealityCardPng(
   ctx.closePath();
   ctx.fill();
 
+  const isBusinessLabel = Boolean(card.archetypeTitle);
+
+  if (isBusinessLabel) {
+    // Top Brand Lockup: Jammie Mascot + jammie.ai wordmark
+    let brandX = cardX + 46;
+    if (
+      cachedMascotImg &&
+      cachedMascotImg.complete &&
+      cachedMascotImg.naturalWidth > 0
+    ) {
+      ctx.save();
+      ctx.strokeStyle = '#FFF4E2';
+      ctx.lineWidth = 4;
+      ctx.drawImage(cachedMascotImg, brandX, cardY + 26, 76, 76);
+      ctx.strokeRect(brandX, cardY + 26, 76, 76);
+      ctx.restore();
+      brandX += 98;
+    }
+
+    const drewWordmark = drawTintedWordmark(
+      ctx,
+      brandX,
+      cardY + 30,
+      68,
+      pal.headerText
+    );
+    if (!drewWordmark) {
+      ctx.fillStyle = pal.headerText;
+      ctx.font = '900 44px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif';
+      ctx.fillText('jammie.ai', brandX, cardY + 76);
+    }
+
+    // Right side of header: BUSINESS REALITY LABEL + ONE compact trust label
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.headerText;
+    ctx.font = '900 28px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif';
+    ctx.fillText('BUSINESS REALITY LABEL', cardX + cardW - 46, cardY + 56);
+
+    const trustText =
+      card.isUnverifiedDraft || card.evidenceTag === 'hypothesis'
+        ? 'Founder input + AI hypothesis'
+        : 'Live research supported';
+    ctx.fillStyle = pal.headerSub;
+    ctx.font = '700 20px "JetBrains Mono", monospace';
+    ctx.fillText(trustText.toUpperCase(), cardX + cardW - 46, cardY + 94);
+    ctx.textAlign = 'left';
+
+    let y = cardY + headerH + 74;
+
+    // Business name or AN INDEPENDENT FOUNDER
+    const ownerLabel = card.hideBusinessName
+      ? 'AN INDEPENDENT FOUNDER'
+      : card.displayLabel.toUpperCase();
+    ctx.fillStyle = pal.accent;
+    ctx.font = '700 26px "JetBrains Mono", monospace';
+    const ownerLines = wrapCanvasText(ctx, ownerLabel, cardW - 92).slice(0, 2);
+    for (const line of ownerLines) {
+      ctx.fillText(line, cardX + 46, y);
+      y += 34;
+    }
+
+    // Archetype Emblem + Huge Archetype Title
+    y += 38;
+    const emblemRadius = format === 'square' ? 46 : 56;
+    drawArchetypeEmblemCanvas(
+      ctx,
+      card.archetypeId,
+      cardX + 46 + emblemRadius,
+      y + emblemRadius - 18,
+      emblemRadius,
+      themeKey === 'cream' ? '#1E1412' : '#FFF4E2',
+      themeKey === 'strawberry' ? '#F5A54A' : '#D7192F'
+    );
+
+    ctx.fillStyle = pal.titleText;
+    ctx.font =
+      format === 'square'
+        ? '900 66px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif'
+        : '900 84px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif';
+    const archetypeLines = wrapCanvasText(
+      ctx,
+      (card.archetypeTitle || 'THE HIDDEN GEM').toUpperCase(),
+      cardW - 92 - emblemRadius * 2 - 34
+    ).slice(0, 2);
+    let archY = y + 26;
+    for (const line of archetypeLines) {
+      ctx.fillText(line, cardX + 46 + emblemRadius * 2 + 28, archY);
+      archY += format === 'square' ? 68 : 84;
+    }
+
+    y = Math.max(y + emblemRadius * 2 + 28, archY + 18);
+
+    // SAVED MY SPREAD FROM: <OBSTACLE>
+    const obstacleText = (card.obstacleLabel || 'TOO VAGUE').toUpperCase();
+    const stampH = 88;
+    ctx.fillStyle = themeKey === 'strawberry' ? '#1E1412' : '#D7192F';
+    ctx.fillRect(cardX + 46, y, cardW - 92, stampH);
+    ctx.strokeStyle = '#1E1412';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(cardX + 46, y, cardW - 92, stampH);
+
+    ctx.fillStyle = '#FFDF9F';
+    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.fillText('SAVED MY SPREAD FROM:', cardX + 74, y + 32);
+
+    ctx.fillStyle = '#FFF4E2';
+    ctx.font = '900 36px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif';
+    ctx.fillText(obstacleText.slice(0, 42), cardX + 74, y + 70);
+
+    y += stampH + 40;
+
+    // One-line truth inset paper block
+    const footerH = 128;
+    const truthBoxH = format === 'story' ? 360 : format === 'feed' ? 230 : 170;
+    ctx.fillStyle = pal.boxBg;
+    ctx.fillRect(cardX + 46, y, cardW - 92, truthBoxH);
+    ctx.strokeStyle = pal.boxBorder;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(cardX + 46, y, cardW - 92, truthBoxH);
+
+    const insideDarkBox = themeKey === 'espresso';
+    ctx.fillStyle = insideDarkBox ? '#FF8FA3' : '#D7192F';
+    ctx.font = '700 20px "JetBrains Mono", monospace';
+    ctx.fillText('THE OUTSIDE-IN TRUTH', cardX + 76, y + 46);
+
+    const truthText =
+      card.truthLine || card.featuredDiscoveryText || card.archetypeSummary || '';
+    ctx.fillStyle = insideDarkBox ? '#FFF4E2' : '#1E1412';
+    ctx.font =
+      format === 'story'
+        ? '700 36px "Hanken Grotesk", sans-serif'
+        : '700 28px "Hanken Grotesk", sans-serif';
+    const truthLines = wrapCanvasText(ctx, truthText, cardW - 152).slice(
+      0,
+      format === 'story' ? 5 : 3
+    );
+    let ty = y + 98;
+    for (const line of truthLines) {
+      ctx.fillText(line, cardX + 76, ty);
+      ty += format === 'story' ? 48 : 36;
+    }
+
+    // NEXT BET: <MOVE>
+    const nextY = y + truthBoxH + 46;
+    const availableForNext = cardY + cardH - footerH - nextY - 20;
+    if (availableForNext > 72) {
+      ctx.fillStyle = pal.accent;
+      ctx.font = '700 20px "JetBrains Mono", monospace';
+      ctx.fillText('NEXT BET', cardX + 46, nextY);
+
+      ctx.fillStyle = pal.titleText;
+      ctx.font = '700 28px "Hanken Grotesk", sans-serif';
+      const moveText = card.nextMove || card.nextMoveHeadline;
+      const moveLines = wrapCanvasText(ctx, moveText, cardW - 92).slice(
+        0,
+        format === 'story' ? 3 : 2
+      );
+      let my = nextY + 40;
+      for (const line of moveLines) {
+        ctx.fillText(line, cardX + 46, my);
+        my += 36;
+      }
+    }
+
+    // Glossy diagonal print sheen overlay
+    const sheen = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+    sheen.addColorStop(0.38, 'rgba(255, 255, 255, 0.02)');
+    sheen.addColorStop(0.65, 'rgba(255, 255, 255, 0)');
+    sheen.addColorStop(1, 'rgba(255, 244, 226, 0.06)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+
+    // Footer
+    const footerY = cardY + cardH - footerH;
+    ctx.fillStyle = pal.footerBg;
+    ctx.fillRect(cardX, footerY, cardW, footerH);
+    ctx.fillStyle = pal.footerHighlight;
+    ctx.font = '800 28px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif';
+    ctx.fillText(
+      'I CRACKED MY BUSINESS JAR. WHAT WILL JAMMIE FIND IN YOURS?',
+      cardX + 46,
+      footerY + 50
+    );
+
+    drawJarToastStampCanvas(ctx, cardX + cardW - 82, footerY + 64, '#FFF4E2');
+
+    ctx.fillStyle = '#FFF4E2';
+    ctx.font = '700 21px "JetBrains Mono", monospace';
+    const subLine = waitlistBadgeText
+      ? `jammie.ai  ·  ${waitlistBadgeText.replace(/\s*→$/, '')}`
+      : 'jammie.ai  ·  Cracked with Jammie';
+    ctx.fillText(subLine.slice(0, 56), cardX + 46, footerY + 92);
+
+    const link = document.createElement('a');
+    const slug = (card.archetypeTitle || card.displayLabel)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-');
+    link.download = `jammie-business-label-${slug || 'founder'}-${format}.png`;
+    link.href = canvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  }
+
+  // Legacy Reality Card rendering (preserved for backward compatibility)
   ctx.fillStyle = pal.headerText;
   ctx.font = '800 34px "Sofia Sans Extra Condensed", "Hanken Grotesk", sans-serif';
   ctx.fillText('JAMMIE.AI  ·  THE BUSINESS NOBODY SEES', cardX + 46, cardY + 58);

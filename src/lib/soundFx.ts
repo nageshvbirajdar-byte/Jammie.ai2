@@ -1,8 +1,42 @@
+const SOUND_PREF_KEY = 'jammie_sound_enabled';
+
+function loadInitialSoundPreference(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = window.localStorage.getItem(SOUND_PREF_KEY);
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {
+    // Ignore storage errors
+  }
+  return true;
+}
+
 class SoundFxManager {
   private ctx: AudioContext | null = null;
-  private _enabled = false;
+  private _enabled = loadInitialSoundPreference();
+  private hasUserInteracted = false;
   private lastHoverAt = 0;
   private listeners = new Set<(enabled: boolean) => void>();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const handleFirstInteraction = () => {
+        this.hasUserInteracted = true;
+        if (this._enabled) {
+          this.unlock();
+        }
+      };
+      window.addEventListener('pointerdown', handleFirstInteraction, {
+        once: true,
+        passive: true,
+      });
+      window.addEventListener('keydown', handleFirstInteraction, {
+        once: true,
+        passive: true,
+      });
+    }
+  }
 
   public get enabled(): boolean {
     return this._enabled;
@@ -11,7 +45,14 @@ class SoundFxManager {
   public set enabled(value: boolean) {
     if (this._enabled === value) return;
     this._enabled = value;
-    if (value) {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(SOUND_PREF_KEY, String(value));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (value && this.hasUserInteracted) {
       this.unlock();
     }
     this.listeners.forEach((fn) => fn(this._enabled));
@@ -25,7 +66,9 @@ class SoundFxManager {
   }
 
   private shouldPlay(): boolean {
-    if (!this._enabled || typeof window === 'undefined') return false;
+    if (!this._enabled || !this.hasUserInteracted || typeof window === 'undefined') {
+      return false;
+    }
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return false;
     }
@@ -34,6 +77,7 @@ class SoundFxManager {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
+    this.hasUserInteracted = true;
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
@@ -396,6 +440,170 @@ class SoundFxManager {
       osc.start(start);
       osc.stop(start + 0.25);
     });
+  }
+
+  /** Crisp metallic jar-lid click and thread release */
+  public playLidClick(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(1480, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(620, now + 0.045);
+
+    clickGain.gain.setValueAtTime(0.001, now);
+    clickGain.gain.linearRampToValueAtTime(0.085, now + 0.005);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+    clickOsc.connect(clickGain);
+    clickGain.connect(ctx.destination);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.065);
+  }
+
+  /** Warm low-frequency jam pressure swell inside the jar */
+  public playJamRumble(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(72, now);
+    osc.frequency.exponentialRampToValueAtTime(132, now + 0.42);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(540, now + 0.42);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.05, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.48);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  }
+
+  /** Satisfying vacuum-seal pop when the jar cracks open */
+  public playJarPop(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const pop = ctx.createOscillator();
+    const gain = ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(140, now);
+    pop.frequency.exponentialRampToValueAtTime(740, now + 0.045);
+    pop.frequency.exponentialRampToValueAtTime(290, now + 0.15);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    pop.connect(gain);
+    gain.connect(ctx.destination);
+    pop.start(now);
+    pop.stop(now + 0.18);
+  }
+
+  /** Short warm reveal chime when the obstacle or archetype lands */
+  public playRevealChime(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const notes = [523.25, 659.25, 987.77];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + i * 0.055;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.052, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    });
+  }
+
+  /** Swish + jam spread sweep + warm stamp thud */
+  public playSpreadSweep(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const dur = 0.22;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1400, now + dur);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.06, now + 0.04);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + dur + 0.01);
+
+    const stamp = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    const t = now + 0.14;
+    stamp.type = 'triangle';
+    stamp.frequency.setValueAtTime(320, t);
+    stamp.frequency.exponentialRampToValueAtTime(110, t + 0.09);
+    sGain.gain.setValueAtTime(0.001, t);
+    sGain.gain.linearRampToValueAtTime(0.08, t + 0.01);
+    sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    stamp.connect(sGain);
+    sGain.connect(ctx.destination);
+    stamp.start(t);
+    stamp.stop(t + 0.13);
+  }
+
+  /** Crisp 3D card flip & stamp bounce */
+  public playCardFlip(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.11);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.065, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
   }
 }
 

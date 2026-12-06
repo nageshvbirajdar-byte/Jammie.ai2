@@ -70,10 +70,11 @@ export function GrowthPlanView({
               <button
                 type="button"
                 onClick={onOpenCard}
-                className="jammie-btn-primary px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                title="Turn your business insight into a shareable Jammie label."
+                className="jammie-btn-primary px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Reality Card Studio</span>
+                <span>CRACK MY BUSINESS JAR →</span>
               </button>
             )}
           </div>

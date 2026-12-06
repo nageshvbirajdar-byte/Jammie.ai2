@@ -38,29 +38,36 @@ export function HookLandingScreen({
         <rect width="1440" height="760" fill="url(#heroWarmGlow)" />
       </svg>
 
-      {/* Shared Reality Card welcome banner for ?share=...&ref=share recipients */}
+      {/* Shared Business Label / Reality Card welcome banner for ?share=...&ref=share recipients */}
       {sharedCardStatus === 'ready' && sharedCard && (
         <section className="relative z-20 pt-4 px-4 sm:px-6">
           <div className="max-w-5xl mx-auto jammie-card-cream rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="space-y-1.5 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-[#B30E22] uppercase tracking-wider">
                 <span>
-                  Shared Business Reality Card · {sharedCard.card.displayLabel} ·{' '}
-                  {sharedCard.card.stage}
+                  {sharedCard.card.archetypeTitle
+                    ? `Jammie Business Label · ${sharedCard.card.displayLabel}`
+                    : `Shared Business Reality Card · ${sharedCard.card.displayLabel} · ${sharedCard.card.stage}`}
                 </span>
                 {(sharedCard.card.isUnverifiedDraft ||
                   sharedCard.card.evidenceTag === 'hypothesis') && (
                   <span className="px-2 py-0.5 rounded-full bg-[#331A0F] text-[#F5A54A] text-[10px]">
-                    AI Hypothesis (Unverified)
+                    AI Hypothesis (Early Signal)
                   </span>
                 )}
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E1412]">
-                {sharedCard.card.wittyHeadline ||
-                  sharedCard.card.featuredDiscoveryTitle}
+              <h2 className="font-display text-2xl sm:text-3xl font-black uppercase text-[#1E1412]">
+                {sharedCard.card.archetypeTitle
+                  ? `${sharedCard.card.archetypeTitle}${
+                      sharedCard.card.obstacleLabel
+                        ? ` · SAVED FROM "${sharedCard.card.obstacleLabel}"`
+                        : ''
+                    }`
+                  : sharedCard.card.wittyHeadline ||
+                    sharedCard.card.featuredDiscoveryTitle}
               </h2>
               <p className="text-sm text-[#4A3A32] leading-relaxed">
-                {sharedCard.card.featuredDiscoveryText}
+                {sharedCard.card.truthLine || sharedCard.card.featuredDiscoveryText}
               </p>
             </div>
             <div className="shrink-0">
@@ -73,7 +80,11 @@ export function HookLandingScreen({
                 }}
                 className="jammie-pill-3d px-6 py-3 rounded-full font-display font-bold text-lg tracking-wide inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
               >
-                <span>Reveal Your Own Business</span>
+                <span>
+                  {sharedCard.card.archetypeTitle
+                    ? 'Crack Your Business Jar'
+                    : 'Reveal Your Own Business'}
+                </span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>

@@ -45,13 +45,13 @@ interface JammieWordmarkProps {
 
 export function JammieWordmark({
   className = 'text-[#FFF4E2]',
-  heightClass = 'h-6 w-[108px]',
+  heightClass = 'h-8 sm:h-9',
 }: JammieWordmarkProps) {
   return (
-    <span className={`inline-flex items-center ${className}`}>
+    <span className={`inline-flex items-center shrink-0 ${className}`}>
       <span
         aria-hidden="true"
-        className={`jammie-wordmark ${heightClass}`}
+        className={`jammie-wordmark jammie-wordmark-center aspect-[900/726] ${heightClass}`}
       />
       <span className="sr-only">jammie.ai</span>
     </span>
@@ -71,15 +71,17 @@ export function JammieBrandLockup({
     size === 'prominent' ? 'lg' : size === 'compact' ? 'sm' : 'md';
   const wordmarkHeight =
     size === 'prominent'
-      ? 'h-8 sm:h-9 w-[134px] sm:w-[156px]'
+      ? 'h-11 sm:h-12'
       : size === 'compact'
-        ? 'h-5 w-[96px]'
-        : 'h-6 w-[112px]';
+        ? 'h-8'
+        : 'h-9 sm:h-10';
   const wordmarkColor =
-    tone === 'light' ? 'text-[#1E1412]' : 'text-[#FFF4E2]';
+    tone === 'light'
+      ? 'text-[#160C0A] drop-shadow-[0_1px_0_rgba(255,255,255,0.65)]'
+      : 'text-[#FFF9F0]';
 
   return (
-    <span className={`inline-flex items-center gap-3 ${className}`}>
+    <span className={`inline-flex items-center gap-3.5 sm:gap-4 ${className}`}>
       <JammieMascotBadge size={mascotSize} tone={tone} />
       <JammieWordmark
         className={wordmarkColor}

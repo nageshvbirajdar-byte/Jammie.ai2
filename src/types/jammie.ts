@@ -381,6 +381,26 @@ export interface ResearchJobState {
 
 export type RealityCardTheme = 'strawberry' | 'espresso' | 'cream';
 
+export type BusinessArchetypeId =
+  | 'hidden_gem'
+  | 'local_legend'
+  | 'category_shaker'
+  | 'trust_builder'
+  | 'quiet_powerhouse'
+  | 'crowd_pleaser'
+  | 'attention_thief'
+  | 'next_big_thing'
+  | 'comeback_story';
+
+export type SpreadObstacleId =
+  | 'too_vague'
+  | 'no_trust_signal'
+  | 'price_unclear'
+  | 'why_switch'
+  | 'hard_to_find'
+  | 'too_many_options'
+  | 'not_memorable';
+
 export interface BusinessRealityCard {
   id: string;
   displayLabel: string;
@@ -394,8 +414,18 @@ export interface BusinessRealityCard {
   nextMoveHeadline: string;
   wittyHeadline?: string;
   cardTheme?: RealityCardTheme;
+  archetypeId?: BusinessArchetypeId;
+  archetypeTitle?: string;
+  archetypeSummary?: string;
+  obstacleId?: SpreadObstacleId;
+  obstacleLabel?: string;
+  truthLine?: string;
+  nextMove?: string;
+  evidenceBadgeText?: string;
   evidenceTag: EvidenceTag;
   isUnverifiedDraft?: boolean;
+  generationId?: string;
+  variantSeed?: number;
   createdAt: string;
 }
 
@@ -443,7 +473,12 @@ export type JammieAnalyticsEventName =
   | 'url_extracted'
   | 'location_confirmed'
   | 'competitor_inspected'
-  | 'landscape_view_switched';
+  | 'landscape_view_switched'
+  | 'jar_experience_started'
+  | 'jar_cracked'
+  | 'jar_spread_saved'
+  | 'jar_label_shared_published'
+  | 'jar_label_downloaded';
 
 export interface JammieAnalyticsPayload {
   eventName: JammieAnalyticsEventName;

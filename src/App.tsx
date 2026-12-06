@@ -10,6 +10,8 @@ import { JammieHQ, type HQTabId } from './components/JammieHQ.tsx';
 import { OnboardingScreen } from './components/OnboardingScreen.tsx';
 import { RevealReadyScreen } from './components/RevealReadyScreen.tsx';
 import { TopBar, type NavDestination } from './components/TopBar.tsx';
+import { CrackYourJarExperience } from './components/jar/CrackYourJarExperience.tsx';
+import { PlayReferralScreen } from './components/jar/PlayReferralScreen.tsx';
 import {
   captureReferralFromUrl,
   captureShareIdFromUrl,
@@ -41,7 +43,15 @@ import type {
   WorkspaceState,
 } from './types/jammie.ts';
 
-type ScreenView = 'hook' | 'onboarding' | 'investigation' | 'reveal_ready' | 'reveal' | 'hq';
+type ScreenView =
+  | 'hook'
+  | 'onboarding'
+  | 'investigation'
+  | 'reveal_ready'
+  | 'reveal'
+  | 'hq'
+  | 'jar'
+  | 'play_referral';
 
 const WORKSPACE_STORAGE_KEY = 'jammie_workspace_v1';
 const REVEAL_GATE_STORAGE_KEY = 'jammie_reveal_chapter_v1';
@@ -95,7 +105,12 @@ function loadVisitedGates(): RevealGateNumber[] {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState<ScreenView>('hook');
+  const initialShareId =
+    typeof window !== 'undefined' ? captureShareIdFromUrl() : null;
+
+  const [screen, setScreen] = useState<ScreenView>(() =>
+    initialShareId ? 'play_referral' : 'hook'
+  );
   const [hqTab, setHqTab] = useState<HQTabId>('business');
   const [revealGate, setRevealGate] = useState<RevealGateView>(() =>
     loadSavedGate()
@@ -107,12 +122,14 @@ export default function App() {
   const [askDrawerOpen, setAskDrawerOpen] = useState(false);
   const [askPrefillPrompt, setAskPrefillPrompt] = useState<string | null>(null);
   const [openCardStudio, setOpenCardStudio] = useState(false);
+  const [jarReturnScreen, setJarReturnScreen] = useState<'reveal' | 'hq'>('reveal');
 
   const [referralCode, setReferralCode] = useState<string | null>(null);
+  const [playShareId] = useState<string>(initialShareId ?? '');
   const [sharedCard, setSharedCard] = useState<ShareCardRecord | null>(null);
   const [sharedCardStatus, setSharedCardStatus] = useState<
     'idle' | 'loading' | 'ready' | 'expired'
-  >('idle');
+  >(() => (initialShareId ? 'loading' : 'idle'));
 
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(() =>
     loadLocalWorkspace()
@@ -162,7 +179,17 @@ export default function App() {
     const ref = captureReferralFromUrl();
     setReferralCode(ref);
     const sid = captureShareIdFromUrl();
-    if (!sid) return;
+    if (!sid) {
+      // If user landed directly on /play without a valid ref, still launch them into a fresh jar flow cleanly
+      if (
+        typeof window !== 'undefined' &&
+        window.location.pathname.replace(/\/+$/, '') === '/play'
+      ) {
+        setSharedCardStatus('expired');
+        setScreen('play_referral');
+      }
+      return;
+    }
 
     setSharedCardStatus('loading');
     fetch(`/api/share-cards/${encodeURIComponent(sid)}`)
@@ -746,12 +773,72 @@ export default function App() {
     setScreen('onboarding');
   };
 
+  const openJarExperience = useCallback(
+    (from: 'reveal' | 'hq') => {
+      if (!workspaceRef.current) return;
+      setAskDrawerOpen(false);
+      setOpenCardStudio(false);
+      setJarReturnScreen(from);
+      setScreen('jar');
+    },
+    []
+  );
+
   const showFloatingAskTrigger =
     Boolean(workspace?.reveals) &&
     ((screen === 'reveal' && revealGate !== 'overview') || screen === 'hq');
 
   const activeSpillContext: SpillContextKey =
     screen === 'hq' ? 'hq' : gateToSpillContext(revealGate);
+
+  if (screen === 'play_referral') {
+    return (
+      <PlayReferralScreen
+        shareId={playShareId}
+        sharedCard={sharedCard}
+        status={sharedCardStatus === 'idle' ? 'loading' : sharedCardStatus}
+        onCrackOwnJar={() => {
+          if (typeof window !== 'undefined' && window.location.pathname === '/play') {
+            window.history.replaceState({}, '', '/');
+          }
+          startFreshOnboarding();
+        }}
+        onExploreHome={() => {
+          if (typeof window !== 'undefined' && window.location.pathname === '/play') {
+            window.history.replaceState({}, '', '/');
+          }
+          setScreen('hook');
+        }}
+      />
+    );
+  }
+
+  if (screen === 'jar' && workspace) {
+    return (
+      <CrackYourJarExperience
+        workspace={workspace}
+        visitedGates={visitedGates}
+        onExit={() => setScreen(jarReturnScreen)}
+        onInspectSpill={(spillId) => {
+          updateRevealGate(spillId);
+          setScreen('reveal');
+        }}
+        onUpdateBusinessInputs={() => {
+          setDraftProfile(workspace.profile);
+          setOnboardingNonce((n) => n + 1);
+          setScreen('onboarding');
+        }}
+        onSaveCard={(card: BusinessRealityCard) => {
+          const latest = workspaceRef.current ?? workspace;
+          persistWorkspace({
+            ...latest,
+            savedRealityCard: card,
+            updatedAt: new Date().toISOString(),
+          });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#1E1412] text-[#FFF4E2]">
@@ -769,11 +856,7 @@ export default function App() {
             : undefined
         }
         onNavigate={handleNavigate}
-        onOpenCard={() => {
-          setOpenCardStudio(true);
-          setHqTab('business');
-          setScreen('hq');
-        }}
+        onOpenCard={() => openJarExperience(screen === 'hq' ? 'hq' : 'reveal')}
         onStartNewReveal={startFreshOnboarding}
       />
 
@@ -894,11 +977,7 @@ export default function App() {
                   setHqTab('plan');
                   setScreen('hq');
                 }}
-                onOpenCard={() => {
-                  setOpenCardStudio(true);
-                  setHqTab('business');
-                  setScreen('hq');
-                }}
+                onOpenCard={() => openJarExperience('reveal')}
               />
             </motion.div>
           )}
@@ -937,6 +1016,7 @@ export default function App() {
                 }
                 onResetWorkspace={handleResetWorkspace}
                 onOpenReveal={() => setScreen('reveal')}
+                onOpenJar={() => openJarExperience('hq')}
               />
             </motion.div>
           )}
@@ -989,7 +1069,7 @@ export default function App() {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 text-[#FFF4E2] hover:text-[#FF8FA3] transition-colors"
           >
-            <JammieWordmark heightClass="h-4 w-[76px]" />
+            <JammieWordmark heightClass="h-7" />
           </a>
         </div>
       </footer>

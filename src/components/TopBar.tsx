@@ -17,7 +17,7 @@ import { JammieBrandLockup } from './BrandMark.tsx';
 export type NavDestination = 'hook' | 'reveal' | 'hq' | 'opportunities' | 'plan';
 
 interface TopBarProps {
-  screen: 'hook' | 'onboarding' | 'investigation' | 'reveal_ready' | 'reveal' | 'hq';
+  screen: 'hook' | 'onboarding' | 'investigation' | 'reveal_ready' | 'reveal' | 'hq' | 'jar';
   hasWorkspace: boolean;
   activeDestination: NavDestination;
   revealGate: RevealGateView;
@@ -447,7 +447,7 @@ export function TopBar({
                     }}
                     className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#F4E7D2] cursor-pointer"
                   >
-                    View My Reality Card
+                    Crack My Business Jar →
                   </button>
                   {onRetryLiveResearch && (
                     <button

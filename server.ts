@@ -39,17 +39,21 @@ import {
   synthesizeDeepReveal,
 } from './src/server/researchEngine.ts';
 import { extractPublicWebsite } from './src/server/urlExtractor.ts';
+import {
+  createPrototypeDb,
+  type PrototypeMetricName,
+} from './src/server/prototypeDb.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const ID_REGEX = /^[a-zA-Z0-9_-]{4,36}$/;
+const EVENT_ID_REGEX = /^[a-zA-Z0-9_:-]{6,80}$/;
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 const SHARE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const WORKSPACE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_JOBS = 200;
-const MAX_SHARES = 500;
 const MAX_WORKSPACES = 300;
 
 const ALLOWED_EVENTS = new Set<JammieAnalyticsEventName>([
@@ -68,7 +72,52 @@ const ALLOWED_EVENTS = new Set<JammieAnalyticsEventName>([
   'location_confirmed',
   'competitor_inspected',
   'landscape_view_switched',
+  'jar_experience_started',
+  'jar_cracked',
+  'jar_spread_saved',
+  'jar_label_shared_published',
+  'jar_label_downloaded',
 ]);
+
+const ALLOWED_PROTOTYPE_METRICS = new Set<PrototypeMetricName>([
+  'results_generated',
+  'shares_started',
+  'waitlist_clicks',
+]);
+
+function constantTimeKeyMatch(provided: string, expected: string): boolean {
+  const providedHash = crypto.createHash('sha256').update(provided).digest();
+  const expectedHash = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(providedHash, expectedHash);
+}
+
+function createRateLimiter(windowMs: number, maxRequests: number) {
+  const buckets = new Map<string, number[]>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const prev = buckets.get(ip) || [];
+    const recent = prev.filter((ts) => ts > cutoff);
+    if (recent.length >= maxRequests) {
+      res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+      return res.status(429).json({
+        error: 'RATE_LIMITED',
+        message: 'Too many requests. Please pause a moment and retry.',
+      });
+    }
+    recent.push(now);
+    buckets.set(ip, recent);
+    if (buckets.size > 2000) {
+      for (const [k, list] of buckets.entries()) {
+        if (list.every((ts) => ts <= cutoff)) {
+          buckets.delete(k);
+        }
+      }
+    }
+    return next();
+  };
+}
 
 function normalizeOperationModel(raw: unknown): OperationModel {
   if (
@@ -300,9 +349,18 @@ interface StoredWorkspace {
   expiresAt: number;
 }
 
-export function createApp() {
+export interface CreateAppOptions {
+  dbPath?: string;
+  writeRateLimitMax?: number;
+}
+
+export function createApp(options: CreateAppOptions = {}) {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '350kb' }));
+
+  const prototypeDb = createPrototypeDb(options.dbPath);
+  app.locals.prototypeDb = prototypeDb;
 
   const eventCounts: Record<string, number> = {};
   for (const ev of ALLOWED_EVENTS) {
@@ -311,8 +369,16 @@ export function createApp() {
 
   const jobsStore = new Map<string, StoredJob>();
   const activeFingerprintToJob = new Map<string, string>();
-  const shareCardsStore = new Map<string, StoredShare>();
   const workspacesStore = new Map<string, StoredWorkspace>();
+
+  const writeLimiter = createRateLimiter(
+    60_000,
+    options.writeRateLimitMax ?? 120
+  );
+  const researchLimiter = createRateLimiter(
+    60_000,
+    options.writeRateLimitMax ?? 60
+  );
 
   const pruneMap = <T extends { expiresAt: number }>(
     store: Map<string, T>,
@@ -507,7 +573,85 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  app.post('/api/events', (req, res) => {
+  // Safe public configuration (waitlist link + team tag only — zero secrets)
+  app.get('/api/config', (_req, res) => {
+    const waitlistUrl =
+      sanitizePublicUrl(process.env.PUBLIC_WAITLIST_URL) || null;
+    const teamTag = sanitizePlainText(process.env.PUBLIC_TEAM_TAG, 48) || null;
+    return res.json({
+      waitlistUrl,
+      teamTag,
+    });
+  });
+
+  // Idempotent prototype metrics endpoint (persisted in SQLite)
+  app.post('/api/metrics/event', writeLimiter, (req, res) => {
+    const rawMetric = req.body?.metric;
+    const rawEventId = req.body?.eventId;
+    const rawShareId = req.body?.shareId;
+
+    if (
+      typeof rawMetric !== 'string' ||
+      !ALLOWED_PROTOTYPE_METRICS.has(rawMetric as PrototypeMetricName)
+    ) {
+      return res.status(400).json({ error: 'INVALID_METRIC' });
+    }
+
+    if (
+      typeof rawEventId !== 'string' ||
+      !EVENT_ID_REGEX.test(rawEventId.trim())
+    ) {
+      return res.status(400).json({ error: 'INVALID_EVENT_ID' });
+    }
+
+    let shareId: string | undefined;
+    if (rawShareId !== undefined && rawShareId !== null && rawShareId !== '') {
+      if (typeof rawShareId !== 'string' || !ID_REGEX.test(rawShareId.trim())) {
+        return res.status(400).json({ error: 'INVALID_SHARE_ID' });
+      }
+      shareId = rawShareId.trim();
+    }
+
+    const result = prototypeDb.recordPrototypeMetric(
+      rawEventId.trim(),
+      rawMetric as PrototypeMetricName,
+      shareId
+    );
+    return res.status(200).json({
+      ok: true,
+      incremented: result.incremented,
+    });
+  });
+
+  // Protected internal prototype metrics endpoint (never exposed unauthenticated)
+  app.get('/api/internal/metrics', (req, res) => {
+    const expectedKey = process.env.METRICS_ADMIN_KEY?.trim() || '';
+    if (!expectedKey) {
+      return res.status(503).json({
+        error: 'METRICS_KEY_NOT_CONFIGURED',
+        message: 'Set METRICS_ADMIN_KEY on the server to access internal metrics.',
+      });
+    }
+
+    const authHeader = req.header('authorization') || '';
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const providedKey =
+      (bearerMatch ? bearerMatch[1] : req.header('x-admin-key') || '').trim();
+
+    if (!providedKey || !constantTimeKeyMatch(providedKey, expectedKey)) {
+      return res.status(401).json({
+        error: 'UNAUTHORIZED',
+        message: 'Valid server metrics key required.',
+      });
+    }
+
+    return res.json({
+      counts: prototypeDb.getPrototypeCounts(),
+      updatedAt: new Date().toISOString(),
+    });
+  });
+
+  app.post('/api/events', writeLimiter, (req, res) => {
     const { eventName } = req.body ?? {};
     if (
       typeof eventName !== 'string' ||
@@ -552,7 +696,7 @@ export function createApp() {
   });
 
   // SSRF-guarded website metadata + address/location extraction
-  app.post('/api/extract-url', async (req, res) => {
+  app.post('/api/extract-url', researchLimiter, async (req, res) => {
     const rawUrl = req.body?.url;
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
       return res.status(400).json({
@@ -573,7 +717,7 @@ export function createApp() {
   });
 
   // On-demand deep 5-part competitor teardown (Sections A-E)
-  app.post('/api/competitors/analyze', async (req, res) => {
+  app.post('/api/competitors/analyze', researchLimiter, async (req, res) => {
     const normalized = normalizeProfileInput(req.body?.profile);
     if (!normalized.ok) {
       return res.status(400).json({
@@ -627,7 +771,7 @@ export function createApp() {
   });
 
   // Start two-tier research job (Quick Discovery + Async Deep Intelligence)
-  app.post('/api/research/start', async (req, res) => {
+  app.post('/api/research/start', researchLimiter, async (req, res) => {
     const normalized = normalizeProfileInput(req.body?.profile);
     if (!normalized.ok) {
       return res.status(400).json({
@@ -779,7 +923,7 @@ export function createApp() {
     return res.json({ job: stored.job });
   });
 
-  app.post('/api/research/founder-draft', async (req, res) => {
+  app.post('/api/research/founder-draft', researchLimiter, async (req, res) => {
     const normalized = normalizeProfileInput(req.body?.profile);
     if (!normalized.ok) {
       return res.status(400).json({
@@ -823,7 +967,7 @@ export function createApp() {
     return res.status(201).json({ jobId, job });
   });
 
-  app.post('/api/ask-jammie', async (req, res) => {
+  app.post('/api/ask-jammie', researchLimiter, async (req, res) => {
     const question = sanitizePlainText(req.body?.question, 500);
     if (question.length < 2) {
       return res.status(400).json({
@@ -938,7 +1082,7 @@ export function createApp() {
     return res.json({ ok: true });
   });
 
-  app.post('/api/share-cards', (req, res) => {
+  app.post('/api/share-cards', writeLimiter, (req, res) => {
     const rawCard = req.body?.card as Partial<BusinessRealityCard> | undefined;
     if (!rawCard || typeof rawCard !== 'object') {
       return res.status(400).json({ error: 'INVALID_CARD' });
@@ -947,8 +1091,41 @@ export function createApp() {
     const hideBusinessName = rawCard.hideBusinessName === true;
     const excludeSensitiveFindings = rawCard.excludeSensitiveFindings === true;
 
+    const archetypeTitle =
+      sanitizePlainText(rawCard.archetypeTitle, 64) || undefined;
+    const archetypeId =
+      typeof rawCard.archetypeId === 'string' &&
+      [
+        'hidden_gem',
+        'local_legend',
+        'category_shaker',
+        'trust_builder',
+        'quiet_powerhouse',
+        'crowd_pleaser',
+        'attention_thief',
+        'next_big_thing',
+        'comeback_story',
+      ].includes(rawCard.archetypeId)
+        ? (rawCard.archetypeId as BusinessRealityCard['archetypeId'])
+        : undefined;
+    const obstacleId =
+      typeof rawCard.obstacleId === 'string' &&
+      [
+        'too_vague',
+        'no_trust_signal',
+        'price_unclear',
+        'why_switch',
+        'hard_to_find',
+        'too_many_options',
+        'not_memorable',
+      ].includes(rawCard.obstacleId)
+        ? (rawCard.obstacleId as BusinessRealityCard['obstacleId'])
+        : undefined;
+
     const displayLabel = hideBusinessName
-      ? 'Stealth / Anonymous Founder'
+      ? archetypeTitle
+        ? 'AN INDEPENDENT FOUNDER'
+        : 'Stealth / Anonymous Founder'
       : sanitizePlainText(rawCard.displayLabel, 64) || 'Independent Founder';
 
     const stage: FounderStage =
@@ -996,7 +1173,18 @@ export function createApp() {
         ? rawCard.cardTheme
         : undefined;
 
-    pruneMap(shareCardsStore, MAX_SHARES);
+    const archetypeSummary =
+      sanitizePlainText(rawCard.archetypeSummary, 220) || undefined;
+    const obstacleLabel =
+      sanitizePlainText(rawCard.obstacleLabel, 72) || undefined;
+    const truthLine = excludeSensitiveFindings
+      ? 'Core positioning takeaway shared safely (sensitive blind-spot notes excluded by founder).'
+      : sanitizePlainText(rawCard.truthLine, 220) || undefined;
+    const nextMove =
+      sanitizePlainText(rawCard.nextMove, 180) || undefined;
+    const evidenceBadgeText =
+      sanitizePlainText(rawCard.evidenceBadgeText, 80) || undefined;
+
     const id = crypto.randomBytes(6).toString('base64url');
     const createdAt = new Date().toISOString();
 
@@ -1013,6 +1201,14 @@ export function createApp() {
       nextMoveHeadline,
       ...(wittyHeadline ? { wittyHeadline } : {}),
       ...(cardTheme ? { cardTheme } : {}),
+      ...(archetypeId ? { archetypeId } : {}),
+      ...(archetypeTitle ? { archetypeTitle } : {}),
+      ...(archetypeSummary ? { archetypeSummary } : {}),
+      ...(obstacleId ? { obstacleId } : {}),
+      ...(obstacleLabel ? { obstacleLabel } : {}),
+      ...(truthLine ? { truthLine } : {}),
+      ...(nextMove ? { nextMove } : {}),
+      ...(evidenceBadgeText ? { evidenceBadgeText } : {}),
       evidenceTag,
       isUnverifiedDraft,
       createdAt,
@@ -1024,22 +1220,18 @@ export function createApp() {
       createdAt,
     };
 
-    shareCardsStore.set(id, {
-      record,
-      expiresAt: Date.now() + SHARE_TTL_MS,
-    });
+    prototypeDb.saveShareCard(record, Date.now() + SHARE_TTL_MS);
 
     return res.status(201).json({ shareCard: record });
   });
 
-  app.get('/api/share-cards/:id', (req, res) => {
+  app.get('/api/share-cards/:id', writeLimiter, (req, res) => {
     const { id } = req.params;
     if (!ID_REGEX.test(id)) {
       return res.status(400).json({ error: 'INVALID_SHARE_ID' });
     }
-    const stored = shareCardsStore.get(id);
+    const stored = prototypeDb.getShareCard(id);
     if (!stored || stored.expiresAt <= Date.now()) {
-      if (stored) shareCardsStore.delete(id);
       return res.status(404).json({ error: 'SHARE_CARD_NOT_FOUND' });
     }
     return res.json({ shareCard: stored.record });

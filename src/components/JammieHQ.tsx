@@ -52,6 +52,7 @@ interface JammieHQProps {
   onRerunResearch: () => void;
   onResetWorkspace: () => void;
   onOpenReveal: () => void;
+  onOpenJar: () => void;
 }
 
 export function JammieHQ({
@@ -69,6 +70,7 @@ export function JammieHQ({
   onRerunResearch,
   onResetWorkspace,
   onOpenReveal,
+  onOpenJar,
 }: JammieHQProps) {
   const [showCardStudio, setShowCardStudio] = useState(Boolean(initialShowCard));
 
@@ -159,10 +161,44 @@ export function JammieHQ({
           </button>
           <button
             type="button"
-            onClick={() => setShowCardStudio((v) => !v)}
-            className="jammie-btn-primary px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer"
+            onClick={onOpenJar}
+            className="jammie-btn-primary px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
           >
-            {showCardStudio ? 'Close Reality Card' : 'Reality Card'}
+            CRACK MY BUSINESS JAR →
+          </button>
+        </div>
+      </div>
+
+      {/* Non-intrusive Business Label banner inside My HQ */}
+      <div className="rounded-2xl border border-[#3F2D28] bg-[#160D0C] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-xs sm:text-sm font-semibold text-[#FFF4E2]">
+            {workspace.savedRealityCard?.archetypeTitle
+              ? `Saved Label: ${workspace.savedRealityCard.archetypeTitle}`
+              : 'Turn your business insight into a shareable Jammie label.'}
+          </p>
+          <p className="text-xs text-[#CDBAB0]">
+            {workspace.savedRealityCard?.archetypeTitle
+              ? 'Crack the jar again anytime as you explore more spills, or customize your saved card.'
+              : 'No need to finish all five spills first — generates from your current workspace signals.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {workspace.savedRealityCard && (
+            <button
+              type="button"
+              onClick={() => setShowCardStudio((v) => !v)}
+              className="px-3.5 py-2 rounded-xl border border-[#4D3832] bg-[#281B18] text-xs font-bold text-[#FFF4E2] hover:border-[#FF8FA3] cursor-pointer"
+            >
+              {showCardStudio ? 'Close Saved Card' : 'Edit Saved Card'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenJar}
+            className="jammie-btn-secondary px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+          >
+            CRACK MY BUSINESS JAR →
           </button>
         </div>
       </div>
@@ -538,7 +574,7 @@ export function JammieHQ({
         <GrowthPlanView
           plan={reveals.growthPlan}
           onUpdateTaskStatus={onUpdateTaskStatus}
-          onOpenCard={() => setShowCardStudio(true)}
+          onOpenCard={onOpenJar}
         />
       )}
 
