@@ -43,9 +43,17 @@ export function HookLandingScreen({
         <section className="relative z-20 pt-4 px-4 sm:px-6">
           <div className="max-w-5xl mx-auto jammie-card-cream rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="space-y-1.5 max-w-2xl">
-              <div className="font-mono text-xs font-bold text-[#B30E22] uppercase tracking-wider">
-                Shared Business Reality Card · {sharedCard.card.displayLabel} ·{' '}
-                {sharedCard.card.stage}
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-[#B30E22] uppercase tracking-wider">
+                <span>
+                  Shared Business Reality Card · {sharedCard.card.displayLabel} ·{' '}
+                  {sharedCard.card.stage}
+                </span>
+                {(sharedCard.card.isUnverifiedDraft ||
+                  sharedCard.card.evidenceTag === 'hypothesis') && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#331A0F] text-[#F5A54A] text-[10px]">
+                    AI Hypothesis (Unverified)
+                  </span>
+                )}
               </div>
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E1412]">
                 {sharedCard.card.wittyHeadline ||

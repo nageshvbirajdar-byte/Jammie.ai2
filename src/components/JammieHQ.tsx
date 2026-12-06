@@ -3,14 +3,18 @@ import {
   Bookmark,
   Briefcase,
   CalendarCheck,
+  Check,
+  Copy,
   ExternalLink,
+  Handshake,
   MessageCircle,
   Radar,
   RefreshCw,
   Trash2,
 } from 'lucide-react';
 import { LIVE_RESEARCH_FALLBACK_NOTICE } from '../lib/researchClient.ts';
-import { sanitizeExternalHref } from '../lib/share.ts';
+import { copyToClipboard, sanitizeExternalHref } from '../lib/share.ts';
+import { FIVE_SPILLS_META, resolveCollabReveal } from '../lib/spillModel.ts';
 import type {
   BusinessRealityCard as BusinessRealityCardType,
   CompetitorDeepIntel,
@@ -77,6 +81,9 @@ export function JammieHQ({
   );
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const [partnerFilter, setPartnerFilter] = useState<'all' | 'online' | 'local'>('all');
+  const [copiedPartnerIdx, setCopiedPartnerIdx] = useState<number | null>(null);
 
   // Sync form fields strictly to the active business workspace
   useEffect(() => {
@@ -104,16 +111,22 @@ export function JammieHQ({
 
   const tabs: Array<{ id: HQTabId; label: string; icon: typeof Briefcase }> = [
     { id: 'business', label: 'My Business', icon: Briefcase },
-    { id: 'opportunities', label: 'Opportunities', icon: Bookmark },
+    { id: 'opportunities', label: 'Opportunities & Collabs', icon: Bookmark },
     { id: 'plan', label: '30-Day Plan', icon: CalendarCheck },
     { id: 'watch', label: 'Market Watch', icon: Radar },
   ];
 
   const reveals = workspace.reveals;
-  const backButtonLabel =
+  const resolvedCollab = reveals
+    ? resolveCollabReveal(workspace.profile, reveals)
+    : null;
+  const activeSpillMeta =
     revealGate === 'overview'
-      ? 'Back to Five Spills'
-      : `Back to Spill 0${revealGate}`;
+      ? null
+      : FIVE_SPILLS_META.find((s) => s.id === revealGate);
+  const backButtonLabel = activeSpillMeta
+    ? `Back to Spill 0${activeSpillMeta.id} · ${activeSpillMeta.shortTitle}`
+    : 'Back to Five Spills';
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
@@ -165,6 +178,7 @@ export function JammieHQ({
               'Modern Market'
             }
             founderName={workspace.founderName}
+            isFounderDraftMode={workspace.isFounderDraftMode}
             savedCard={workspace.savedRealityCard}
             onCardSaved={onSaveRealityCard}
           />
@@ -337,59 +351,185 @@ export function JammieHQ({
         </div>
       )}
 
-      {/* Tab 2: My Opportunities */}
+      {/* Tab 2: My Opportunities & Partner Finder */}
       {activeTab === 'opportunities' && reveals && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {reveals.opportunities.map((opp) => (
-            <div
-              key={opp.id}
-              className="jammie-card-cream rounded-3xl p-6 space-y-3"
-            >
-              <div className="flex items-center justify-between font-mono text-xs">
-                <span className="font-bold text-[#D7192F] uppercase">
-                  {opp.status}
-                </span>
-                <span className="text-[#6E5A4C]">
-                  {opp.estimatedEffort} · {opp.estimatedCost}
-                </span>
-              </div>
-              <h3 className="font-display text-2xl font-black uppercase text-[#1E1412]">
-                {opp.title}
-              </h3>
-              <p className="text-sm text-[#3D2E29]">{opp.description}</p>
-              <p className="text-xs text-[#6E5A4C]">
-                <strong>Experiment:</strong> {opp.suggestedExperiment}
-              </p>
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {reveals.opportunities.map((opp) => (
+              <div
+                key={opp.id}
+                className="jammie-card-cream rounded-3xl p-6 space-y-3"
+              >
+                <div className="flex items-center justify-between font-mono text-xs">
+                  <span className="font-bold text-[#D7192F] uppercase">
+                    {opp.status}
+                  </span>
+                  <span className="text-[#6E5A4C]">
+                    {opp.estimatedEffort} · {opp.estimatedCost}
+                  </span>
+                </div>
+                <h3 className="font-display text-2xl font-black uppercase text-[#1E1412]">
+                  {opp.title}
+                </h3>
+                <p className="text-sm text-[#3D2E29]">{opp.description}</p>
+                <p className="text-xs text-[#6E5A4C]">
+                  <strong>Experiment:</strong> {opp.suggestedExperiment}
+                </p>
 
-              <div className="flex flex-wrap gap-2 pt-2">
-                {(['saved', 'exploring', 'dismissed'] as const).map((st) => (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {(['saved', 'exploring', 'dismissed'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => onUpdateOpportunityStatus(opp.id, st)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer border ${
+                        opp.status === st
+                          ? 'bg-[#D7192F] text-[#FFF4E2] border-[#1E1412]'
+                          : 'bg-[#FFF9F0] text-[#1E1412] border-[#DFCBB1]'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
                   <button
-                    key={st}
                     type="button"
-                    onClick={() => onUpdateOpportunityStatus(opp.id, st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer border ${
-                      opp.status === st
-                        ? 'bg-[#D7192F] text-[#FFF4E2] border-[#1E1412]'
-                        : 'bg-[#FFF9F0] text-[#1E1412] border-[#DFCBB1]'
-                    }`}
+                    onClick={() =>
+                      onOpenAskDrawer(
+                        `Break down how I can test "${opp.title}" this week with step-by-step copy.`
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F4E7D2] text-[#1E1412] border border-[#1E1412] cursor-pointer"
                   >
-                    {st}
+                    Ask Jammie
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenAskDrawer(
-                      `Break down how I can test "${opp.title}" this week with step-by-step copy.`
-                    )
-                  }
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F4E7D2] text-[#1E1412] border border-[#1E1412] cursor-pointer"
-                >
-                  Ask Jammie
-                </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {resolvedCollab && (
+            <div className="jammie-card-dark rounded-3xl p-6 sm:p-7 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="font-mono text-xs font-bold text-[#FF8FA3] uppercase inline-flex items-center gap-1.5">
+                    <Handshake className="w-4 h-4" aria-hidden="true" />
+                    <span>Partner Finder · From Spill 04 (The Collab)</span>
+                  </div>
+                  <h2 className="font-display text-3xl font-black uppercase text-[#FFF4E2]">
+                    Collaboration Archetypes to Explore
+                  </h2>
+                  <p className="text-xs text-[#D9C9BC] max-w-2xl">
+                    {resolvedCollab.nonAgreementNote}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['all', 'All Angles'],
+                      ['local', 'Local & Community'],
+                      ['online', 'Online & Creators'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setPartnerFilter(id)}
+                      className={`px-3 py-1.5 rounded-full font-mono text-[11px] font-bold uppercase cursor-pointer border transition-colors ${
+                        partnerFilter === id
+                          ? 'bg-[#FFF4E2] text-[#1E1412] border-[#1E1412]'
+                          : 'bg-[#160D0C] text-[#D9C9BC] border-[#3F2D28] hover:border-[#FF8FA3]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {resolvedCollab.partners
+                  .filter((p) => {
+                    if (partnerFilter === 'all') return true;
+                    const text = `${p.partnerType} ${p.firstCollabIdea}`.toLowerCase();
+                    const looksOnline =
+                      /creator|newsletter|podcast|digital|online|subscriber/.test(text);
+                    return partnerFilter === 'online' ? looksOnline : !looksOnline;
+                  })
+                  .map((partner, idx) => (
+                    <div
+                      key={partner.partnerType}
+                      className="rounded-2xl border-2 border-[#1E1412] bg-[#FFF4E2] text-[#1E1412] p-5 flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold uppercase">
+                          <span className="text-[#D7192F]">Partner 0{idx + 1}</span>
+                          <OriginBadge
+                            origin={
+                              partner.tag === 'hypothesis'
+                                ? 'ai_hypothesis'
+                                : 'live_research'
+                            }
+                            compact
+                          />
+                        </div>
+                        <h3 className="font-display text-2xl font-black uppercase leading-tight">
+                          {partner.partnerType}
+                        </h3>
+                        <p className="text-xs text-[#3D2E29] leading-relaxed">
+                          {partner.whyItFits}
+                        </p>
+                        <div className="rounded-xl bg-[#F4E7D2] border border-[#DFCBB1] p-3 text-xs space-y-1">
+                          <div className="font-mono text-[10px] font-bold uppercase text-[#8E5718]">
+                            First Collab Concept
+                          </div>
+                          <p className="font-medium text-[#1E1412]">
+                            {partner.firstCollabIdea}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenAskDrawer(
+                              `Write a short, friendly cold outreach message pitching "${partner.firstCollabIdea}" to "${partner.partnerType}". Keep it natural and honest.`
+                            )
+                          }
+                          className="jammie-btn-primary px-3 py-2 rounded-xl text-[11px] font-extrabold cursor-pointer"
+                        >
+                          Draft Pitch
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void copyToClipboard(
+                              `${partner.partnerType} — ${partner.firstCollabIdea}\nOutreach: ${partner.outreachAngle}`
+                            );
+                            setCopiedPartnerIdx(idx);
+                            window.setTimeout(() => setCopiedPartnerIdx(null), 1800);
+                          }}
+                          className="jammie-btn-secondary px-3 py-2 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedPartnerIdx === idx ? (
+                            <>
+                              <Check className="w-3 h-3 text-[#1F7A3A]" aria-hidden="true" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" aria-hidden="true" />
+                              <span>Copy Angle</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
               </div>
             </div>
-          ))}
+          )}
         </div>
       )}
 
@@ -405,19 +545,35 @@ export function JammieHQ({
       {/* Tab 4: Market Watch */}
       {activeTab === 'watch' && (
         <div className="space-y-6">
-          {(workspace.researchNotice || workspace.isFounderDraftMode) && (
-            <div className="rounded-2xl border border-[#F5A54A]/70 bg-[#281B18] px-5 py-3.5 text-xs sm:text-sm text-[#FFF4E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span>
-                {workspace.researchNotice || LIVE_RESEARCH_FALLBACK_NOTICE}
-              </span>
-              <button
-                type="button"
-                onClick={onRerunResearch}
-                className="font-mono text-xs font-bold text-[#F5A54A] hover:text-[#FFF4E2] underline underline-offset-4 shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Retry live research</span>
-              </button>
+          {!noticeDismissed && (workspace.researchNotice || workspace.isFounderDraftMode) && (
+            <div className="rounded-xl border border-[#3F2D28] bg-[#160D0C] px-4 py-2.5 text-xs text-[#D9C9BC] flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-[#F5A54A] shrink-0"
+                />
+                <span>
+                  {workspace.researchNotice || LIVE_RESEARCH_FALLBACK_NOTICE}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={onRerunResearch}
+                  className="font-mono text-xs font-bold text-[#F5A54A] hover:text-[#FFF4E2] underline underline-offset-4 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Retry live research</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNoticeDismissed(true)}
+                  aria-label="Dismiss status note"
+                  className="font-mono text-[11px] text-[#9D8C80] hover:text-[#FFF4E2] cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
@@ -445,6 +601,7 @@ export function JammieHQ({
             <RivalSelectorArena
               profile={workspace.profile}
               competitors={reveals.competitors}
+              defaultExpandedComparison
               onEnrichCompetitor={onEnrichCompetitor}
               onAskJammieAbout={(comp: CompetitorItem) =>
                 onOpenAskDrawer(

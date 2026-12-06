@@ -24,6 +24,7 @@ import {
   copyToClipboard,
   downloadRealityCardPng,
 } from '../lib/share.ts';
+import { resolveBrandMoveReveal, resolveMarketReveal } from '../lib/spillModel.ts';
 import type {
   BusinessRealityCard as BusinessRealityCardType,
   FounderProfile,
@@ -37,6 +38,7 @@ interface BusinessRealityCardProps {
   reveals: RevealData;
   marketCategory: string;
   founderName?: string;
+  isFounderDraftMode?: boolean;
   savedCard?: BusinessRealityCardType | null;
   onCardSaved: (card: BusinessRealityCardType) => void;
 }
@@ -56,6 +58,7 @@ export function BusinessRealityCard({
   reveals,
   marketCategory,
   founderName,
+  isFounderDraftMode = false,
   savedCard,
   onCardSaved,
 }: BusinessRealityCardProps) {
@@ -73,12 +76,26 @@ export function BusinessRealityCard({
   );
 
   const discoveryOptions = useMemo(() => {
+    const resolvedMarket = resolveMarketReveal(profile, reveals);
+    const resolvedBrand = resolveBrandMoveReveal(profile, reveals);
     return [
       {
         id: 'blindspot',
         title: reveals.blindSpot.title,
         text: reveals.blindSpot.explanation,
         tag: reveals.blindSpot.tag,
+      },
+      {
+        id: 'market_shift',
+        title: `Market Shift · ${resolvedMarket.geography}`,
+        text: resolvedMarket.opportunityArea,
+        tag: resolvedMarket.tag,
+      },
+      {
+        id: 'brand_move',
+        title: 'Brand Move Direction',
+        text: resolvedBrand.positioningLine,
+        tag: resolvedBrand.tag,
       },
       ...reveals.opportunities.map((o) => ({
         id: o.id,
@@ -87,7 +104,7 @@ export function BusinessRealityCard({
         tag: o.tag,
       })),
     ];
-  }, [reveals]);
+  }, [profile, reveals]);
 
   const [selectedDiscoveryId, setSelectedDiscoveryId] = useState(
     discoveryOptions[0]?.id ?? 'blindspot'
@@ -156,6 +173,9 @@ export function BusinessRealityCard({
         reveals.growthPlan.tasks[0]?.whatToDo ||
         'Running a focused 30-day outside-in experiment.',
       evidenceTag: activeDiscovery.tag,
+      isUnverifiedDraft: Boolean(
+        isFounderDraftMode || activeDiscovery.tag === 'hypothesis'
+      ),
       wittyHeadline: customWitty.trim(),
       cardTheme,
       createdAt: savedCard?.createdAt ?? new Date().toISOString(),
@@ -169,6 +189,7 @@ export function BusinessRealityCard({
       marketCategory,
       reveals,
       activeDiscovery,
+      isFounderDraftMode,
       customWitty,
       cardTheme,
     ]
@@ -194,6 +215,7 @@ export function BusinessRealityCard({
         ...data.shareCard.card,
         wittyHeadline: previewCard.wittyHeadline,
         cardTheme: previewCard.cardTheme,
+        isUnverifiedDraft: previewCard.isUnverifiedDraft,
       };
       const url = buildRealityShareUrl(data.shareCard.id);
       setShareUrl(url);
@@ -242,7 +264,10 @@ export function BusinessRealityCard({
     previewCard.hideBusinessName,
     previewCard.excludeSensitiveFindings,
     previewCard.featuredDiscoveryTitle,
+    previewCard.featuredDiscoveryText,
+    previewCard.isUnverifiedDraft,
     previewCard.wittyHeadline,
+    previewCard.cardTheme,
   ]);
 
   const effectiveShareUrl =
@@ -639,6 +664,12 @@ export function BusinessRealityCard({
           </div>
 
           <div className="p-6 sm:p-8 pt-4 space-y-5">
+            {previewCard.isUnverifiedDraft && (
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A54A] bg-[#331A0F] px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#F5A54A]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F5A54A]" aria-hidden="true" />
+                <span>Founder Input · AI Hypothesis (Unverified)</span>
+              </div>
+            )}
             <div className="space-y-1.5">
               <div
                 className={`font-mono text-xs font-bold uppercase ${

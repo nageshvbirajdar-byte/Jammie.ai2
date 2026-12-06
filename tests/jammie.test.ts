@@ -201,6 +201,19 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
             name: string;
             deepIntel?: { financialIntelligence: { availability: string } };
           }>;
+          market?: {
+            marketSizeStatus: string;
+            marketSizeNote: string;
+            geography: string;
+          };
+          collab?: {
+            partners: Array<{ partnerType: string }>;
+            nonAgreementNote: string;
+          };
+          brandMove?: {
+            positioningLine: string;
+            taglineOptions: string[];
+          };
         };
       };
     };
@@ -210,6 +223,40 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
       draftJson.job.reveals.competitors[0].deepIntel?.financialIntelligence.availability,
       'unavailable'
     );
+    assert.equal(draftJson.job.reveals.market?.marketSizeStatus, 'unavailable');
+    assert.equal(
+      draftJson.job.reveals.market?.marketSizeNote,
+      'Reliable market-size data is not available for this exact segment.'
+    );
+    assert.equal((draftJson.job.reveals.collab?.partners.length ?? 0) >= 1, true);
+    assert.equal(
+      draftJson.job.reveals.collab?.nonAgreementNote.includes('agreed'),
+      true
+    );
+    assert.ok(draftJson.job.reveals.brandMove?.positioningLine);
+    assert.equal((draftJson.job.reveals.brandMove?.taglineOptions.length ?? 0) >= 2, true);
+
+    // Ask Jammie validates question length and returns honest 503 when Gemini key missing
+    const askShortRes = await fetch(`${baseUrl}/api/ask-jammie`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: ' ', activeSpill: 'market' }),
+    });
+    assert.equal(askShortRes.status, 400);
+
+    const askRes = await fetch(`${baseUrl}/api/ask-jammie`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        question: 'Explain this market opportunity simply.',
+        activeSpill: 'market',
+        workspace: { workspaceId: 'ws_ask_test', profile },
+        history: [],
+      }),
+    });
+    assert.equal(askRes.status, 503);
+    const askJson = (await askRes.json()) as { error?: string };
+    assert.equal(askJson.error, 'MISSING_API_KEY');
 
     const wsSave = await fetch(`${baseUrl}/api/workspace`, {
       method: 'POST',
@@ -248,6 +295,7 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
           featuredDiscoveryText: 'Confidential internal unit-cost blind spot.',
           nextMoveHeadline: 'Test 5 neighborhood popups.',
           evidenceTag: 'hypothesis',
+          isUnverifiedDraft: true,
         },
       }),
     });
@@ -255,7 +303,11 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
     const created = (await shareCreate.json()) as {
       shareCard: {
         id: string;
-        card: { displayLabel: string; featuredDiscoveryText: string };
+        card: {
+          displayLabel: string;
+          featuredDiscoveryText: string;
+          isUnverifiedDraft?: boolean;
+        };
       };
     };
     assert.equal(created.shareCard.card.displayLabel, 'Stealth / Anonymous Founder');
@@ -263,6 +315,7 @@ test('API endpoints enforce SSRF blocking, honest missing-key errors, location v
       created.shareCard.card.featuredDiscoveryText.includes('Confidential'),
       false
     );
+    assert.equal(created.shareCard.card.isUnverifiedDraft, true);
 
     const shareFetch = await fetch(
       `${baseUrl}/api/share-cards/${created.shareCard.id}`

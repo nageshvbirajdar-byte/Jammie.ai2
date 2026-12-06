@@ -71,7 +71,7 @@ export function JammieBrandLockup({
     size === 'prominent' ? 'lg' : size === 'compact' ? 'sm' : 'md';
   const wordmarkHeight =
     size === 'prominent'
-      ? 'h-7 sm:h-8 w-[124px] sm:w-[144px]'
+      ? 'h-8 sm:h-9 w-[134px] sm:w-[156px]'
       : size === 'compact'
         ? 'h-5 w-[96px]'
         : 'h-6 w-[112px]';

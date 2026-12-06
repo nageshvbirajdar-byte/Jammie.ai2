@@ -8,6 +8,7 @@ import { HybridRevealScreen } from './components/HybridRevealScreen.tsx';
 import { InvestigationScreen } from './components/InvestigationScreen.tsx';
 import { JammieHQ, type HQTabId } from './components/JammieHQ.tsx';
 import { OnboardingScreen } from './components/OnboardingScreen.tsx';
+import { RevealReadyScreen } from './components/RevealReadyScreen.tsx';
 import { TopBar, type NavDestination } from './components/TopBar.tsx';
 import {
   captureReferralFromUrl,
@@ -23,6 +24,7 @@ import {
 } from './lib/researchClient.ts';
 import { JAMMIE_SITE_URL } from './lib/share.ts';
 import { soundFx } from './lib/soundFx.ts';
+import { gateToSpillContext } from './lib/spillModel.ts';
 import type {
   AskJammieMessage,
   BusinessRealityCard,
@@ -35,10 +37,11 @@ import type {
   RevealGateView,
   RoadmapTaskStatus,
   ShareCardRecord,
+  SpillContextKey,
   WorkspaceState,
 } from './types/jammie.ts';
 
-type ScreenView = 'hook' | 'onboarding' | 'investigation' | 'reveal' | 'hq';
+type ScreenView = 'hook' | 'onboarding' | 'investigation' | 'reveal_ready' | 'reveal' | 'hq';
 
 const WORKSPACE_STORAGE_KEY = 'jammie_workspace_v1';
 const REVEAL_GATE_STORAGE_KEY = 'jammie_reveal_chapter_v1';
@@ -547,10 +550,10 @@ export default function App() {
     }
   };
 
-  const handleOpenRevealFromLenses = async () => {
+  const handleCompleteLenses = async () => {
     const profile = draftProfile ?? workspaceRef.current?.profile;
     if (workspaceRef.current?.reveals) {
-      setScreen('reveal');
+      setScreen('reveal_ready');
       return;
     }
     if (!profile) {
@@ -580,7 +583,7 @@ export default function App() {
     );
 
     if (researchSessionIdRef.current === sessionId) {
-      setScreen('reveal');
+      setScreen('reveal_ready');
     }
   };
 
@@ -747,6 +750,9 @@ export default function App() {
     Boolean(workspace?.reveals) &&
     ((screen === 'reveal' && revealGate !== 'overview') || screen === 'hq');
 
+  const activeSpillContext: SpillContextKey =
+    screen === 'hq' ? 'hq' : gateToSpillContext(revealGate);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#1E1412] text-[#FFF4E2]">
       <TopBar
@@ -755,6 +761,13 @@ export default function App() {
         activeDestination={activeNavDestination}
         revealGate={revealGate}
         visitedGates={visitedGates}
+        isRetryingResearch={isStarting}
+        onSelectGate={updateRevealGate}
+        onRetryLiveResearch={
+          workspace?.profile
+            ? () => void handleStartInvestigation(workspace.profile, true)
+            : undefined
+        }
         onNavigate={handleNavigate}
         onOpenCard={() => {
           setOpenCardStudio(true);
@@ -811,8 +824,28 @@ export default function App() {
               <InvestigationScreen
                 profile={draftProfile ?? workspace?.profile ?? null}
                 job={activeJob}
-                onOpenReveal={() => void handleOpenRevealFromLenses()}
+                onOpenReveal={() => void handleCompleteLenses()}
                 onBackToIntake={() => setScreen('onboarding')}
+              />
+            </motion.div>
+          )}
+
+          {screen === 'reveal_ready' && (
+            <motion.div
+              key="reveal_ready"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.24 }}
+            >
+              <RevealReadyScreen
+                businessName={
+                  workspace?.profile.businessName || draftProfile?.businessName
+                }
+                onOpenFiveSpills={() => {
+                  updateRevealGate('overview');
+                  setScreen('reveal');
+                }}
               />
             </motion.div>
           )}
@@ -847,11 +880,12 @@ export default function App() {
                     `Compare me directly against ${comp.name} and give me one low-cost experiment to win customers they overlook.`
                   )
                 }
-                onExploreOpportunity={(opp) =>
-                  handleOpenAskDrawer(
-                    `Let's dig deeper into "${opp.title}". What risks should I check before running "${opp.suggestedExperiment}"?`
-                  )
-                }
+                onAskJammiePrompt={(prompt: string) => handleOpenAskDrawer(prompt)}
+                onExplorePartnersInHQ={() => {
+                  setOpenCardStudio(false);
+                  setHqTab('opportunities');
+                  setScreen('hq');
+                }}
                 onRetryLiveResearch={() =>
                   void handleStartInvestigation(workspace.profile, true)
                 }
@@ -863,11 +897,6 @@ export default function App() {
                 onOpenCard={() => {
                   setOpenCardStudio(true);
                   setHqTab('business');
-                  setScreen('hq');
-                }}
-                onOpenHQ={() => {
-                  setOpenCardStudio(false);
-                  setHqTab('watch');
                   setScreen('hq');
                 }}
               />
@@ -934,6 +963,7 @@ export default function App() {
           key={workspace.workspaceId}
           open={askDrawerOpen}
           workspace={workspace}
+          activeSpill={activeSpillContext}
           prefillPrompt={askPrefillPrompt}
           onClose={() => setAskDrawerOpen(false)}
           onAppendChatMessages={(messages: AskJammieMessage[]) => {

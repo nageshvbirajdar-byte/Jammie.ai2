@@ -1,20 +1,13 @@
 export type FounderStage = 'dreamer' | 'builder' | 'scaler';
 
-export type ToasterDetectiveState =
-  | 'welcoming'
-  | 'listening'
-  | 'thinking'
-  | 'investigating'
-  | 'discovering'
-  | 'celebrating'
-  | 'encouraging';
-
 export type EvidenceTag = 'fact' | 'estimate' | 'hypothesis';
+
 export type EvidenceOrigin =
   | 'founder_input'
   | 'website_signal'
   | 'live_research'
   | 'ai_hypothesis';
+
 export type ConfidenceLevel = 'high' | 'medium' | 'low';
 
 export type OperationModel =
@@ -23,20 +16,15 @@ export type OperationModel =
   | 'service_area'
   | 'online_only';
 
+export type FinancialAvailability =
+  | 'verified_public'
+  | 'directional_estimate'
+  | 'unavailable';
+
 export interface EvidenceSource {
   sourceName: string;
-  sourceUrl?: string;
-  accessedAt: string;
-}
-
-export interface EvidenceClaim {
-  claim: string;
-  tag: EvidenceTag;
-  confidence: ConfidenceLevel;
-  sourceName?: string;
-  sourceUrl?: string;
+  sourceUrl: string;
   accessedAt?: string;
-  limitationNote?: string;
 }
 
 export interface DetectedSiteLocation {
@@ -47,16 +35,40 @@ export interface DetectedSiteLocation {
   country?: string;
   serviceAreas: string[];
   branches: string[];
-  coordinates?: { lat: number; lng: number } | null;
+  coordinates: { lat: number; lng: number } | null;
   detectionNote: string;
 }
 
-export interface LocationBranch {
+export interface ExtractedSiteSummary {
+  url: string;
+  title: string;
+  description: string;
+  h1: string;
+  textSummary: string;
+  fetchedAt: string;
+  detectedLocation?: DetectedSiteLocation | null;
+}
+
+export type ExtractedSiteInfo = ExtractedSiteSummary;
+
+export interface BranchLocation {
   label: string;
   address?: string;
   lat?: number;
   lng?: number;
 }
+
+export type LocationBranch = BranchLocation;
+
+export type ToasterDetectiveState =
+  | 'idle'
+  | 'welcoming'
+  | 'listening'
+  | 'thinking'
+  | 'investigating'
+  | 'encouraging'
+  | 'discovering'
+  | 'celebrating';
 
 export interface ConfirmedLocation {
   operationModel: OperationModel;
@@ -66,20 +78,10 @@ export interface ConfirmedLocation {
   lat?: number;
   lng?: number;
   serviceAreas?: string[];
-  branches?: LocationBranch[];
+  branches?: BranchLocation[];
   confirmedByFounder: boolean;
   detectedFromUrl: boolean;
   detectionConfidence?: ConfidenceLevel;
-}
-
-export interface ExtractedSiteInfo {
-  url: string;
-  title: string;
-  description: string;
-  h1: string;
-  textSummary: string;
-  fetchedAt: string;
-  detectedLocation?: DetectedSiteLocation | null;
 }
 
 export interface FounderProfile {
@@ -94,36 +96,8 @@ export interface FounderProfile {
   industry?: string;
   budgetRange?: string;
   socialLinks?: string;
-  extractedSite?: ExtractedSiteInfo | null;
+  extractedSite?: ExtractedSiteSummary | null;
   location?: ConfirmedLocation | null;
-}
-
-export type ResearchModuleId =
-  | 'company_xray'
-  | 'competitor_intelligence'
-  | 'customer_intelligence'
-  | 'market_signals'
-  | 'brand_positioning'
-  | 'marketing_distribution'
-  | 'opportunity_radar';
-
-export type ModuleExecutionStatus =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'limited'
-  | 'failed';
-
-export interface ResearchModuleResult {
-  id: ResearchModuleId;
-  title: string;
-  status: ModuleExecutionStatus;
-  summary: string;
-  claims: EvidenceClaim[];
-  sources: EvidenceSource[];
-  limitationNote?: string;
-  updatedAt: string;
-  errorMessage?: string;
 }
 
 export interface InstantTeaser {
@@ -137,8 +111,39 @@ export interface InstantTeaser {
   confidence: ConfidenceLevel;
   sourceName?: string;
   sourceUrl?: string;
-  accessedAt: string;
+  accessedAt?: string;
   limitationNote?: string;
+}
+
+export interface ResearchClaim {
+  claim: string;
+  tag: EvidenceTag;
+  confidence: ConfidenceLevel;
+  sourceName?: string;
+  sourceUrl?: string;
+  accessedAt?: string;
+  limitationNote?: string;
+}
+
+export type ResearchModuleId =
+  | 'company_xray'
+  | 'competitor_intelligence'
+  | 'customer_intelligence'
+  | 'market_signals'
+  | 'brand_positioning'
+  | 'marketing_distribution'
+  | 'opportunity_radar';
+
+export interface ResearchModuleResult {
+  id: ResearchModuleId;
+  title: string;
+  status: 'pending' | 'running' | 'completed' | 'limited' | 'failed';
+  summary: string;
+  limitationNote?: string;
+  errorMessage?: string;
+  claims: ResearchClaim[];
+  sources: EvidenceSource[];
+  updatedAt: string;
 }
 
 export interface MirrorReveal {
@@ -159,7 +164,7 @@ export interface CompetitorDimensionPoint {
   tag: EvidenceTag;
 }
 
-export interface CompetitorLessonAction {
+export interface CompetitorLesson {
   what: string;
   why: string;
   evidence: string;
@@ -168,8 +173,10 @@ export interface CompetitorLessonAction {
   effort?: string;
 }
 
+export type CompetitorLessonAction = CompetitorLesson;
+
 export interface CompetitorFinancialIntel {
-  availability: 'verified_public' | 'directional_estimate' | 'unavailable';
+  availability: FinancialAvailability;
   summary: string;
   revenueNote?: string;
   marginNote?: string;
@@ -184,10 +191,10 @@ export interface CompetitorDeepIntel {
   strongerThanYou: CompetitorDimensionPoint[];
   youStrongerThanThem: CompetitorDimensionPoint[];
   whatMakesThemSpecial: CompetitorDimensionPoint[];
-  whatYouCanLearn: CompetitorLessonAction[];
+  whatYouCanLearn: CompetitorLesson[];
   financialIntelligence: CompetitorFinancialIntel;
   generatedAt: string;
-  isEnriched?: boolean;
+  isEnriched: boolean;
   sources: EvidenceSource[];
 }
 
@@ -200,21 +207,25 @@ export interface CompetitorItem {
   strengths: string;
   gaps: string;
   publicPricing?: string;
+  address?: string;
+  cityRegion?: string;
+  lat?: number;
+  lng?: number;
+  distanceKm?: number;
+  coordinateSource?:
+    | 'verified_place'
+    | 'geocoded_city'
+    | 'geocoded_address'
+    | 'estimated_zone';
+  isMultiBranch?: boolean;
+  branchCountNote?: string;
+  placeUri?: string;
   tag: EvidenceTag;
   confidence: ConfidenceLevel;
   sourceName?: string;
   sourceUrl?: string;
   accessedAt?: string;
   limitationNote?: string;
-  address?: string;
-  cityRegion?: string;
-  lat?: number;
-  lng?: number;
-  coordinateSource?: 'verified_place' | 'geocoded_address' | 'estimated_zone';
-  distanceKm?: number;
-  isMultiBranch?: boolean;
-  branchCountNote?: string;
-  placeUri?: string;
   deepIntel?: CompetitorDeepIntel;
 }
 
@@ -222,7 +233,7 @@ export interface CustomerReveal {
   likelySegments: string[];
   buyingDrivers: string[];
   purchaseObjections: string[];
-  observedSignals: EvidenceClaim[];
+  observedSignals: ResearchClaim[];
   inferredPatterns: string[];
   unmetNeeds: string[];
   unknownsNote?: string;
@@ -245,6 +256,50 @@ export interface BlindSpotReveal {
   explicitUnknowns: string;
 }
 
+export interface MarketReveal {
+  marketContext: string;
+  demandTrendShift: string;
+  opportunityArea: string;
+  marketSizeStatus: 'verified_source' | 'directional_hypothesis' | 'unavailable';
+  marketSizeNote: string;
+  geography: string;
+  dateLabel: string;
+  assumptions: string;
+  tag: EvidenceTag;
+  confidence: ConfidenceLevel;
+  sources: EvidenceSource[];
+}
+
+export interface CollabPartnerIdea {
+  partnerType: string;
+  whyItFits: string;
+  firstCollabIdea: string;
+  outreachAngle: string;
+  tag: EvidenceTag;
+}
+
+export interface CollabReveal {
+  summary: string;
+  partners: CollabPartnerIdea[];
+  assumptions: string;
+  nonAgreementNote: string;
+  tag: EvidenceTag;
+  confidence: ConfidenceLevel;
+  sources: EvidenceSource[];
+}
+
+export interface BrandMoveReveal {
+  positioningLine: string;
+  brandPersonality: string;
+  campaignIdea: string;
+  taglineOptions: string[];
+  voiceToneNote: string;
+  visualDirection: string;
+  activationSteps: string[];
+  tag: EvidenceTag;
+  confidence: ConfidenceLevel;
+}
+
 export interface OpportunityItem {
   id: string;
   title: string;
@@ -265,7 +320,7 @@ export interface OpportunityItem {
 
 export type RoadmapTaskStatus = 'not_started' | 'in_progress' | 'done' | 'blocked';
 
-export interface RoadmapTask {
+export interface GrowthPlanTask {
   id: string;
   week: 1 | 2 | 3 | 4;
   weekTheme: string;
@@ -282,7 +337,7 @@ export interface GrowthPlanData {
   planTitle: string;
   stageLabel: string;
   budgetFitNote: string;
-  tasks: RoadmapTask[];
+  tasks: GrowthPlanTask[];
 }
 
 export interface RevealData {
@@ -290,9 +345,23 @@ export interface RevealData {
   competitors: CompetitorItem[];
   customer: CustomerReveal;
   blindSpot: BlindSpotReveal;
+  market?: MarketReveal;
+  collab?: CollabReveal;
+  brandMove?: BrandMoveReveal;
   opportunities: OpportunityItem[];
   growthPlan: GrowthPlanData;
 }
+
+export type RevealGateNumber = 1 | 2 | 3 | 4 | 5;
+export type RevealGateView = 'overview' | RevealGateNumber;
+export type SpillContextKey =
+  | 'overview'
+  | 'mirror'
+  | 'rivals'
+  | 'market'
+  | 'collab'
+  | 'brand_move'
+  | 'hq';
 
 export interface ResearchJobState {
   jobId: string;
@@ -304,14 +373,12 @@ export interface ResearchJobState {
   teaser: InstantTeaser | null;
   modules: ResearchModuleResult[];
   reveals: RevealData | null;
-  errorCode?: 'MISSING_API_KEY' | 'UPSTREAM_ERROR' | 'TIMEOUT' | 'INVALID_INPUT';
+  errorCode?: string;
   errorMessage?: string;
   canRetry: boolean;
   isFounderDraftMode?: boolean;
 }
 
-export type RevealGateNumber = 1 | 2 | 3 | 4 | 5;
-export type RevealGateView = 'overview' | RevealGateNumber;
 export type RealityCardTheme = 'strawberry' | 'espresso' | 'cream';
 
 export interface BusinessRealityCard {
@@ -325,9 +392,10 @@ export interface BusinessRealityCard {
   featuredDiscoveryTitle: string;
   featuredDiscoveryText: string;
   nextMoveHeadline: string;
-  evidenceTag: EvidenceTag;
   wittyHeadline?: string;
   cardTheme?: RealityCardTheme;
+  evidenceTag: EvidenceTag;
+  isUnverifiedDraft?: boolean;
   createdAt: string;
 }
 
@@ -341,8 +409,8 @@ export interface AskJammieMessage {
   id: string;
   role: 'user' | 'jammie';
   text: string;
-  timestamp: string;
   sources?: EvidenceSource[];
+  timestamp: string;
 }
 
 export interface WorkspaceState {
@@ -380,6 +448,6 @@ export type JammieAnalyticsEventName =
 export interface JammieAnalyticsPayload {
   eventName: JammieAnalyticsEventName;
   timestamp: string;
-  ref?: string | null;
+  ref: string | null;
   metadata?: Record<string, string | number | boolean>;
 }

@@ -5,6 +5,11 @@ import type {
   ResearchModuleResult,
   RevealData,
 } from '../types/jammie.ts';
+import {
+  resolveBrandMoveReveal,
+  resolveCollabReveal,
+  resolveMarketReveal,
+} from './spillModel.ts';
 
 export const LIVE_RESEARCH_FALLBACK_NOTICE =
   'Live research is taking a break. Your reveal is ready with founder input and available signals.';
@@ -508,6 +513,10 @@ export function buildEmergencyLocalDraftJob(
       ],
     },
   };
+
+  reveals.market = resolveMarketReveal(profile, reveals);
+  reveals.collab = resolveCollabReveal(profile, reveals);
+  reveals.brandMove = resolveBrandMoveReveal(profile, reveals);
 
   return {
     jobId: `draft_${Date.now().toString(36)}`,

@@ -511,7 +511,7 @@ export function InvestigationScreen({
             onClick={handleManualSkip}
             className="jammie-btn-secondary px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <span>Open Five Spills</span>
+            <span>Continue</span>
             <ArrowRight className="w-3.5 h-3.5 text-[#D7192F]" aria-hidden="true" />
           </button>
         )}

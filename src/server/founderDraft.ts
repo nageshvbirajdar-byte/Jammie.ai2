@@ -7,6 +7,11 @@ import type {
   ResearchModuleResult,
   RevealData,
 } from '../types/jammie.ts';
+import {
+  resolveBrandMoveReveal,
+  resolveCollabReveal,
+  resolveMarketReveal,
+} from '../lib/spillModel.ts';
 
 export const RESEARCH_MODULE_DEFINITIONS: Array<{
   id: ResearchModuleId;
@@ -461,6 +466,10 @@ export function buildFounderDraftBundle(profile: FounderProfile): {
     ],
     growthPlan: buildStagePlanTemplate(profile),
   };
+
+  reveals.market = resolveMarketReveal(profile, reveals);
+  reveals.collab = resolveCollabReveal(profile, reveals);
+  reveals.brandMove = resolveBrandMoveReveal(profile, reveals);
 
   return { teaser, modules, reveals };
 }

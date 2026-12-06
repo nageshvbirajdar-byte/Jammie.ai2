@@ -6,14 +6,21 @@ import type {
   CompetitorFinancialIntel,
   CompetitorItem,
   CompetitorLessonAction,
+  ConfidenceLevel,
   EvidenceSource,
   EvidenceTag,
   FounderProfile,
   InstantTeaser,
   ResearchModuleResult,
   RevealData,
+  SpillContextKey,
   WorkspaceState,
 } from '../types/jammie.ts';
+import {
+  resolveBrandMoveReveal,
+  resolveCollabReveal,
+  resolveMarketReveal,
+} from '../lib/spillModel.ts';
 import { buildStagePlanTemplate } from './founderDraft.ts';
 import {
   geocodeAddressBestEffort,
@@ -954,6 +961,9 @@ CRITICAL ACCURACY RULES:
 - Adapt the 4-week 30-day plan strictly to stage "${params.profile.stage}" and budget "${params.profile.budgetRange || 'lean'}".
 - REQUIRED QUANTITIES:
   * competitors: return 4 to 6 real alternatives spanning category "direct", "indirect", and "status_quo" (use the rivals found in COMPETITOR & MARKET NOTES and local search results).
+  * market: summarize market context, demand/trend shift, and 1 opportunity area. Set marketSizeStatus to "verified_source" ONLY if grounded notes contain a real cited market-size figure; otherwise set "unavailable" and marketSizeNote to "Reliable market-size data is not available for this exact segment." (or "directional_hypothesis" tagged as hypothesis).
+  * collab: return 2 to 3 potential partner archetypes (never claim a real business agreed to collaborate) with partnerType, whyItFits, firstCollabIdea, outreachAngle.
+  * brandMove: return positioningLine, brandPersonality, campaignIdea, 2-3 taglineOptions, voiceToneNote, visualDirection, and 3 activationSteps tied directly to Mirror, Rivals, and Market insights.
   * opportunities: return 3 distinct ranked opportunities to test first.
   * growthTasks: return all 4 weekly tasks (week 1, week 2, week 3, week 4).
   * customer: include 2–4 buyingDrivers, 2–4 purchaseObjections, and 2–3 inferredPatterns.
@@ -1251,6 +1261,84 @@ ${sourcesText || 'Only founder-provided website if any'}`,
                   ],
                 },
               },
+              market: {
+                type: Type.OBJECT,
+                properties: {
+                  marketContext: { type: Type.STRING },
+                  demandTrendShift: { type: Type.STRING },
+                  opportunityArea: { type: Type.STRING },
+                  marketSizeStatus: { type: Type.STRING },
+                  marketSizeNote: { type: Type.STRING },
+                  assumptions: { type: Type.STRING },
+                  tag: { type: Type.STRING },
+                  confidence: { type: Type.STRING },
+                },
+                required: [
+                  'marketContext',
+                  'demandTrendShift',
+                  'opportunityArea',
+                  'marketSizeStatus',
+                  'marketSizeNote',
+                  'assumptions',
+                  'tag',
+                  'confidence',
+                ],
+              },
+              collab: {
+                type: Type.OBJECT,
+                properties: {
+                  summary: { type: Type.STRING },
+                  assumptions: { type: Type.STRING },
+                  tag: { type: Type.STRING },
+                  confidence: { type: Type.STRING },
+                  partners: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        partnerType: { type: Type.STRING },
+                        whyItFits: { type: Type.STRING },
+                        firstCollabIdea: { type: Type.STRING },
+                        outreachAngle: { type: Type.STRING },
+                        tag: { type: Type.STRING },
+                      },
+                      required: [
+                        'partnerType',
+                        'whyItFits',
+                        'firstCollabIdea',
+                        'outreachAngle',
+                        'tag',
+                      ],
+                    },
+                  },
+                },
+                required: ['summary', 'assumptions', 'tag', 'confidence', 'partners'],
+              },
+              brandMove: {
+                type: Type.OBJECT,
+                properties: {
+                  positioningLine: { type: Type.STRING },
+                  brandPersonality: { type: Type.STRING },
+                  campaignIdea: { type: Type.STRING },
+                  taglineOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  voiceToneNote: { type: Type.STRING },
+                  visualDirection: { type: Type.STRING },
+                  activationSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  tag: { type: Type.STRING },
+                  confidence: { type: Type.STRING },
+                },
+                required: [
+                  'positioningLine',
+                  'brandPersonality',
+                  'campaignIdea',
+                  'taglineOptions',
+                  'voiceToneNote',
+                  'visualDirection',
+                  'activationSteps',
+                  'tag',
+                  'confidence',
+                ],
+              },
             },
             required: [
               'moduleSummaries',
@@ -1266,9 +1354,9 @@ ${sourcesText || 'Only founder-provided website if any'}`,
 
     const parsed = safeParseModelJson(res.text, 'synthesize_deep_reveal') as Record<string, any>;
     const now = new Date().toISOString();
-    const validTag = (v: unknown) =>
+    const validTag = (v: unknown): EvidenceTag =>
       v === 'fact' || v === 'estimate' || v === 'hypothesis' ? v : 'estimate';
-    const validConf = (v: unknown) =>
+    const validConf = (v: unknown): ConfidenceLevel =>
       v === 'high' || v === 'medium' || v === 'low' ? v : 'medium';
     const validCompCat = (v: unknown) =>
       v === 'direct' || v === 'indirect' || v === 'status_quo' ? v : 'direct';
@@ -1571,6 +1659,129 @@ ${sourcesText || 'Only founder-provided website if any'}`,
       },
     };
 
+    const marketGeography =
+      params.profile.location?.cityRegion || params.profile.geography || 'Global / Online';
+    const marketDateLabel = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+
+    if (parsed.market && typeof parsed.market === 'object') {
+      const m = parsed.market as Record<string, unknown>;
+      const rawSizeStatus = m.marketSizeStatus;
+      const hasGroundedMarketSources = params.allSources.length > 0;
+      const marketSizeStatus =
+        rawSizeStatus === 'verified_source' && hasGroundedMarketSources
+          ? 'verified_source'
+          : rawSizeStatus === 'directional_hypothesis'
+            ? 'directional_hypothesis'
+            : 'unavailable';
+      const fallbackMarket = resolveMarketReveal(params.profile, reveals);
+      reveals.market = {
+        marketContext:
+          sanitizePlainText(m.marketContext, 260) || fallbackMarket.marketContext,
+        demandTrendShift:
+          sanitizePlainText(m.demandTrendShift, 260) || fallbackMarket.demandTrendShift,
+        opportunityArea:
+          sanitizePlainText(m.opportunityArea, 260) || fallbackMarket.opportunityArea,
+        marketSizeStatus,
+        marketSizeNote:
+          marketSizeStatus === 'unavailable'
+            ? 'Reliable market-size data is not available for this exact segment.'
+            : sanitizePlainText(m.marketSizeNote, 240) ||
+              'Directional market context based on grounded industry signals (AI hypothesis).',
+        geography: marketGeography,
+        dateLabel: marketDateLabel,
+        assumptions:
+          sanitizePlainText(m.assumptions, 240) || fallbackMarket.assumptions,
+        tag:
+          marketSizeStatus === 'verified_source'
+            ? validTag(m.tag)
+            : validTag(m.tag) === 'fact'
+              ? 'estimate'
+              : validTag(m.tag),
+        confidence: validConf(m.confidence),
+        sources: params.allSources.slice(0, 4),
+      };
+    } else {
+      reveals.market = resolveMarketReveal(params.profile, reveals);
+    }
+
+    if (parsed.collab && typeof parsed.collab === 'object') {
+      const co = parsed.collab as Record<string, unknown>;
+      const fallbackCollab = resolveCollabReveal(params.profile, reveals);
+      const rawPartners = Array.isArray(co.partners) ? co.partners : [];
+      const sanitizedPartners = rawPartners
+        .slice(0, 3)
+        .map((p: unknown) => {
+          if (!p || typeof p !== 'object') return null;
+          const po = p as Record<string, unknown>;
+          const partnerType = sanitizePlainText(po.partnerType, 120);
+          const whyItFits = sanitizePlainText(po.whyItFits, 220);
+          const firstCollabIdea = sanitizePlainText(po.firstCollabIdea, 220);
+          if (!partnerType || !whyItFits || !firstCollabIdea) return null;
+          return {
+            partnerType,
+            whyItFits,
+            firstCollabIdea,
+            outreachAngle:
+              sanitizePlainText(po.outreachAngle, 200) ||
+              'Propose a low-risk 14-day pilot that clearly benefits their existing audience.',
+            tag: validTag(po.tag),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      reveals.collab = {
+        summary: sanitizePlainText(co.summary, 280) || fallbackCollab.summary,
+        partners: sanitizedPartners.length > 0 ? sanitizedPartners : fallbackCollab.partners,
+        assumptions:
+          sanitizePlainText(co.assumptions, 220) || fallbackCollab.assumptions,
+        nonAgreementNote:
+          'These are partner archetypes to explore — no external business has agreed to collaborate.',
+        tag: validTag(co.tag),
+        confidence: validConf(co.confidence),
+        sources: params.allSources.slice(0, 3),
+      };
+    } else {
+      reveals.collab = resolveCollabReveal(params.profile, reveals);
+    }
+
+    if (parsed.brandMove && typeof parsed.brandMove === 'object') {
+      const bm = parsed.brandMove as Record<string, unknown>;
+      const fallbackBrand = resolveBrandMoveReveal(params.profile, reveals);
+      const taglines = Array.isArray(bm.taglineOptions)
+        ? bm.taglineOptions
+            .slice(0, 3)
+            .map((t) => sanitizePlainText(t, 100))
+            .filter(Boolean)
+        : [];
+      const steps = Array.isArray(bm.activationSteps)
+        ? bm.activationSteps
+            .slice(0, 3)
+            .map((s) => sanitizePlainText(s, 180))
+            .filter(Boolean)
+        : [];
+      reveals.brandMove = {
+        positioningLine:
+          sanitizePlainText(bm.positioningLine, 220) || fallbackBrand.positioningLine,
+        brandPersonality:
+          sanitizePlainText(bm.brandPersonality, 220) || fallbackBrand.brandPersonality,
+        campaignIdea:
+          sanitizePlainText(bm.campaignIdea, 240) || fallbackBrand.campaignIdea,
+        taglineOptions: taglines.length > 0 ? taglines : fallbackBrand.taglineOptions,
+        voiceToneNote:
+          sanitizePlainText(bm.voiceToneNote, 220) || fallbackBrand.voiceToneNote,
+        visualDirection:
+          sanitizePlainText(bm.visualDirection, 220) || fallbackBrand.visualDirection,
+        activationSteps: steps.length > 0 ? steps : fallbackBrand.activationSteps,
+        tag: validTag(bm.tag),
+        confidence: validConf(bm.confidence),
+      };
+    } else {
+      reveals.brandMove = resolveBrandMoveReveal(params.profile, reveals);
+    }
+
     const summaries = parsed.moduleSummaries ?? {};
     const modules: Partial<
       Record<
@@ -1861,6 +2072,7 @@ export async function runAskJammie(params: {
   question: string;
   workspace: Partial<WorkspaceState>;
   history: AskJammieMessage[];
+  activeSpill?: SpillContextKey;
 }): Promise<
   | { ok: true; reply: string; sources: EvidenceSource[] }
   | { ok: false; errorCode: 'MISSING_API_KEY' | 'UPSTREAM_ERROR'; message: string }
@@ -1876,6 +2088,17 @@ export async function runAskJammie(params: {
   }
 
   const workspaceId = sanitizePlainText(params.workspace.workspaceId || 'active', 40);
+  const activeSpill = params.activeSpill || 'overview';
+  const spillFocusMap: Record<SpillContextKey, string> = {
+    overview: 'Five Spills Breakfast Table Overview',
+    mirror: 'Spill 01 · THE MIRROR (business positioning and outside brand perception)',
+    rivals: 'Spill 02 · THE RIVALS (competitor intelligence and founder landscape)',
+    market: 'Spill 03 · THE MARKET (market size, demand trends, and growth opportunity)',
+    collab: 'Spill 04 · THE COLLAB (collaboration finder and partnership opportunities)',
+    brand_move: 'Spill 05 · THE BRAND MOVE (brand identity, tagline, and campaign direction)',
+    hq: 'My HQ (saved opportunities, business profile, and 30-day execution)',
+  };
+
   const profileText = params.workspace.profile
     ? formatProfileContext(params.workspace.profile)
     : 'Profile not provided';
@@ -1907,6 +2130,32 @@ export async function runAskJammie(params: {
             .join('; ') || 'None observed'
         }`,
       ].join('\n')
+    : 'Not yet generated';
+
+  const resolvedMarket =
+    params.workspace.profile && params.workspace.reveals
+      ? resolveMarketReveal(params.workspace.profile, params.workspace.reveals)
+      : params.workspace.reveals?.market;
+  const marketText = resolvedMarket
+    ? `Context: ${resolvedMarket.marketContext}\nTrend shift: ${resolvedMarket.demandTrendShift}\nOpportunity area: ${resolvedMarket.opportunityArea}\nMarket size status (${resolvedMarket.marketSizeStatus}): ${resolvedMarket.marketSizeNote}\nAssumptions: ${resolvedMarket.assumptions}`
+    : 'Not yet generated';
+
+  const resolvedCollab =
+    params.workspace.profile && params.workspace.reveals
+      ? resolveCollabReveal(params.workspace.profile, params.workspace.reveals)
+      : params.workspace.reveals?.collab;
+  const collabText = resolvedCollab
+    ? `${resolvedCollab.summary}\nPartner archetypes:\n${resolvedCollab.partners
+        .map((p) => `- ${p.partnerType}: ${p.firstCollabIdea} (${p.whyItFits})`)
+        .join('\n')}\nNote: ${resolvedCollab.nonAgreementNote}`
+    : 'Not yet generated';
+
+  const resolvedBrand =
+    params.workspace.profile && params.workspace.reveals
+      ? resolveBrandMoveReveal(params.workspace.profile, params.workspace.reveals)
+      : params.workspace.reveals?.brandMove;
+  const brandMoveText = resolvedBrand
+    ? `Positioning line: ${resolvedBrand.positioningLine}\nPersonality: ${resolvedBrand.brandPersonality}\nCampaign idea: ${resolvedBrand.campaignIdea}\nTaglines: ${resolvedBrand.taglineOptions.join(' | ')}`
     : 'Not yet generated';
 
   const opportunities = params.workspace.reveals?.opportunities ?? [];
@@ -1954,6 +2203,8 @@ export async function runAskJammie(params: {
   };
   params.workspace.modules?.forEach((m) => m.sources?.forEach(pushSource));
   params.workspace.reveals?.blindSpot?.sources?.forEach(pushSource);
+  resolvedMarket?.sources?.forEach(pushSource);
+  resolvedCollab?.sources?.forEach(pushSource);
   params.workspace.reveals?.competitors?.forEach((c) => {
     if (c.sourceUrl) {
       pushSource({
@@ -1979,14 +2230,15 @@ export async function runAskJammie(params: {
 
   try {
     const promptBody = `You are Jammie, a sharp, warm, evidence-first AI business detective answering strictly for ACTIVE WORKSPACE "${workspaceId}".
+ACTIVE PAGE CONTEXT: ${spillFocusMap[activeSpill]}
 
 STRICT GROUNDING & HONESTY RULES:
-1. Scope ONLY to the active business below. Never bring in facts, competitors, or assumptions from any other business.
+1. Scope ONLY to the active business below and prioritize the ACTIVE PAGE CONTEXT (${spillFocusMap[activeSpill]}). Never bring in facts, competitors, or assumptions from any other business.
 2. Distinguish clearly between observed workspace facts/sources and inferred ideas:
    - Prefix grounded facts from the profile/research with "Observed:"
    - Prefix any recommendation, estimate, or untested strategic angle with "AI Hypothesis:"
-3. NEVER invent sources, URLs, competitors, financial figures, revenue, margins, or customer reviews. If data is missing from the workspace context, say so plainly.
-4. Keep the answer concise, practical, and directly useful for the founder's question.
+3. NEVER invent sources, URLs, market-size numbers, partner agreements, competitors, financial figures, revenue, margins, or customer reviews. If data is missing from the workspace context, say so plainly.
+4. Keep the answer concise, plain-spoken, practical, and directly useful for the founder's question.
 
 FOUNDER PROFILE & LOCATION:
 ${profileText}
@@ -1994,20 +2246,27 @@ ${profileText}
 QUICK TEASER & CLASSIFICATION:
 ${teaserText}
 
-OUTSIDE-IN MIRROR:
+01 · THE MIRROR (OUTSIDE-IN POSITIONING):
 ${mirrorText}
+
+02 · THE RIVALS (COMPETITORS):
+${competitorsText}
+
+03 · THE MARKET (SIZE, TRENDS & OPPORTUNITY):
+${marketText}
+
+BUYER SIGNALS:
+${customerText}
+
+04 · THE COLLAB (PARTNERSHIP ARCHETYPES & BLIND SPOT):
+${collabText}
+Underlying gap: ${blindSpotText}
+
+05 · THE BRAND MOVE (IDENTITY & CAMPAIGN):
+${brandMoveText}
 
 7-MODULE RESEARCH FINDINGS:
 ${modulesText}
-
-MAPPED COMPETITORS:
-${competitorsText}
-
-CUSTOMER SIGNALS:
-${customerText}
-
-KEY BLIND SPOT:
-${blindSpotText}
 
 OPPORTUNITIES (${savedOppsList.length} saved):
 ${allOppsText}

@@ -16,6 +16,7 @@ import type {
   OperationModel,
   ResearchJobState,
   ShareCardRecord,
+  SpillContextKey,
   WorkspaceState,
 } from './src/types/jammie.ts';
 import {
@@ -842,7 +843,19 @@ export function createApp() {
         timestamp: sanitizePlainText(m.timestamp, 40) || new Date().toISOString(),
       }));
 
-    const result = await runAskJammie({ question, workspace, history });
+    const rawSpill = req.body?.activeSpill;
+    const activeSpill: SpillContextKey =
+      rawSpill === 'mirror' ||
+      rawSpill === 'rivals' ||
+      rawSpill === 'market' ||
+      rawSpill === 'collab' ||
+      rawSpill === 'brand_move' ||
+      rawSpill === 'hq' ||
+      rawSpill === 'overview'
+        ? rawSpill
+        : 'overview';
+
+    const result = await runAskJammie({ question, workspace, history, activeSpill });
     if (!result.ok) {
       const status = result.errorCode === 'MISSING_API_KEY' ? 503 : 502;
       return res.status(status).json({
@@ -972,6 +985,17 @@ export function createApp() {
         ? rawCard.evidenceTag
         : 'estimate';
 
+    const isUnverifiedDraft = Boolean(
+      rawCard.isUnverifiedDraft || evidenceTag === 'hypothesis'
+    );
+    const wittyHeadline = sanitizePlainText(rawCard.wittyHeadline, 140) || undefined;
+    const cardTheme =
+      rawCard.cardTheme === 'strawberry' ||
+      rawCard.cardTheme === 'espresso' ||
+      rawCard.cardTheme === 'cream'
+        ? rawCard.cardTheme
+        : undefined;
+
     pruneMap(shareCardsStore, MAX_SHARES);
     const id = crypto.randomBytes(6).toString('base64url');
     const createdAt = new Date().toISOString();
@@ -987,7 +1011,10 @@ export function createApp() {
       featuredDiscoveryTitle,
       featuredDiscoveryText,
       nextMoveHeadline,
+      ...(wittyHeadline ? { wittyHeadline } : {}),
+      ...(cardTheme ? { cardTheme } : {}),
       evidenceTag,
+      isUnverifiedDraft,
       createdAt,
     };
 

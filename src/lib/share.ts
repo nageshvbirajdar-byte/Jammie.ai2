@@ -306,8 +306,28 @@ export function downloadRealityCardPng(
     cardY + 96
   );
 
+  const showUnverifiedBadge =
+    Boolean(card.isUnverifiedDraft) || card.evidenceTag === 'hypothesis';
+
   // Category & Display Name
-  let y = cardY + headerH + 74;
+  let y = cardY + headerH + 62;
+
+  if (showUnverifiedBadge) {
+    ctx.fillStyle = '#331A0F';
+    ctx.fillRect(cardX + 46, y - 24, 590, 34);
+    ctx.strokeStyle = '#F5A54A';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cardX + 46, y - 24, 590, 34);
+    ctx.fillStyle = '#F5A54A';
+    ctx.font = '700 16px "JetBrains Mono", monospace';
+    ctx.fillText(
+      'FOUNDER INPUT · AI HYPOTHESIS (UNVERIFIED)',
+      cardX + 60,
+      y - 2
+    );
+    y += 42;
+  }
+
   ctx.fillStyle = pal.accent;
   ctx.font = '700 24px "JetBrains Mono", monospace';
   ctx.fillText(card.marketCategory.toUpperCase().slice(0, 46), cardX + 46, y);
